@@ -49,17 +49,17 @@ android {
 
     signingConfigs {
         debug {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
+            storeFile file(rootProject.ext.getLocalProp("RELEASE_STORE_FILE", "../TMessagesProj/config/release.keystore"))
+            storePassword rootProject.ext.getLocalProp("RELEASE_STORE_PASSWORD", RELEASE_STORE_PASSWORD)
+            keyAlias rootProject.ext.getLocalProp("RELEASE_KEY_ALIAS", RELEASE_KEY_ALIAS)
+            keyPassword rootProject.ext.getLocalProp("RELEASE_KEY_PASSWORD", RELEASE_KEY_PASSWORD)
         }
 
         release {
-            storeFile file("../TMessagesProj/config/release.keystore")
-            storePassword RELEASE_STORE_PASSWORD
-            keyAlias RELEASE_KEY_ALIAS
-            keyPassword RELEASE_KEY_PASSWORD
+            storeFile file(rootProject.ext.getLocalProp("RELEASE_STORE_FILE", "../TMessagesProj/config/release.keystore"))
+            storePassword rootProject.ext.getLocalProp("RELEASE_STORE_PASSWORD", RELEASE_STORE_PASSWORD)
+            keyAlias rootProject.ext.getLocalProp("RELEASE_KEY_ALIAS", RELEASE_KEY_ALIAS)
+            keyPassword rootProject.ext.getLocalProp("RELEASE_KEY_PASSWORD", RELEASE_KEY_PASSWORD)
         }
     }
 
@@ -68,7 +68,7 @@ android {
             debuggable true
             jniDebuggable false
             signingConfig signingConfigs.debug
-            applicationIdSuffix ".beta"
+            applicationIdSuffix ""
             minifyEnabled false
             shrinkResources false
             multiDexEnabled true

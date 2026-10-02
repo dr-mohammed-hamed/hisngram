@@ -17,3 +17,5 @@ TMessagesProj/jni/ffmpeg/build_android
 .kotlin/
 buildSrc/.kotlin/
 .vscode/
+*puregram*.keystore
+*.jks
