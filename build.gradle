@@ -17,6 +17,15 @@ repositories {
     google()
 }
 
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) {
+    localPropsFile.withInputStream { localProps.load(it) }
+}
+ext.getLocalProp = { String key, String defaultValue = "" ->
+    return localProps.getProperty(key, project.hasProperty(key) ? project.property(key).toString() : defaultValue)
+}
+
 // Strip JLatexMath fonts we don't ship (transitive AAR assets from
 // io.noties.markwon:ext-latex -> ru.noties:jlatexmath-android, ~764 KB total under
 // assets/org/scilab/forge/jlatexmath/fonts/). Has to live in the APK modules — a

@@ -158,6 +158,14 @@ android {
                 targets 'tmessages.49'
             }
         }
+
+        def localAppId = rootProject.ext.getLocalProp("APP_ID", "4")
+        def localAppHash = rootProject.ext.getLocalProp("APP_HASH", "014b35b6184100b085b0d0572f9b5103")
+        def localHuaweiAppId = rootProject.ext.getLocalProp("HUAWEI_APP_ID", "101184875")
+
+        buildConfigField "int", "APP_ID", localAppId
+        buildConfigField "String", "APP_HASH", "\"" + localAppHash + "\""
+        buildConfigField "String", "HUAWEI_APP_ID", "\"" + localHuaweiAppId + "\""
     }
 
     buildTypes {
