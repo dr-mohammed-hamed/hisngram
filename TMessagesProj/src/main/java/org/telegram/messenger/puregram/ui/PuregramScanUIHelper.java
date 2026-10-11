@@ -29,6 +29,7 @@ import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -184,6 +185,8 @@ public final class PuregramScanUIHelper {
             builder.setMessage(result.errorMessage);
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
         } else if (result.isBanned()) {
+            // UI threshold: isBanned (confidence >= 80, decided upstream in the AI
+            // analyzer) stays as the UI gate; no logic change here.
             builder.setTitle("❌ تحذير: محتوى غير لائق");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
             builder.setPositiveButton("حظر القناة", (dialog, which) -> {
@@ -195,13 +198,22 @@ public final class PuregramScanUIHelper {
             builder.setTitle("✅ القناة آمنة ومقبولة");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
             builder.setPositiveButton("إعادة تحميل القناة", (dialog, which) -> {
+                // REAL reload: drop the stale cached dialog message, then force a
+                // fresh server load for the canonical id + full chat info, so the
+                // newly-ALLOWED verdict renders without reopening the chat.
+                // finishFragment is intentionally NOT called here (allowed path);
+                // it stays only on the blockPeer (banned) path above.
                 long canonicalId = PuregramBridge.toCanonicalDialogId(chat.id, org.telegram.messenger.ChatObject.isChannel(chat));
                 MessagesController mc = MessagesController.getInstance(fragment.getCurrentAccount());
-                if (mc != null && mc.dialogMessage != null) {
-                    mc.dialogMessage.remove(canonicalId);
-                    mc.dialogMessage.remove(-chat.id);
+                if (mc != null) {
+                    if (mc.dialogMessage != null) {
+                        mc.dialogMessage.remove(canonicalId);
+                        mc.dialogMessage.remove(-chat.id);
+                    }
+                    int classGuid = ConnectionsManager.generateClassGuid();
+                    mc.loadMessages(canonicalId, 0, true, 30, 0, 0, true, 0, classGuid, 2, 0, 0, 0, 0, 0, false);
+                    mc.loadFullChat(chat.id, 0, true);
                 }
-                fragment.finishFragment();
             });
         }
         fragment.showDialog(builder.create());

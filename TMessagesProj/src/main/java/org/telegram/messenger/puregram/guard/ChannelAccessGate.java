@@ -1,0 +1,170 @@
+package org.telegram.messenger.puregram.guard;
+
+import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.NotificationCenter;
+import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
+import org.telegram.messenger.puregram.cloud.CloudFetchCallback;
+import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.tgnet.TLRPC;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * ChannelAccessGate: single synchronous pre-open gate for channels + groups.
+ *
+ * <p>Scope: any {@link TLRPC.Chat} where {@link ChatObject#isChannel} is true
+ * (covers broadcast channels AND megagroups). Private 1-1 / secret chats are
+ * out of scope and always pass through untouched.
+ *
+ * <p>Verdict semantics (fail-closed, manual-scan-only):
+ * <ul>
+ *   <li>ALLOWED — RAM verdict says allowed AND {@link ContentGuardManager#isVerdictFresh} is true: open normally.</li>
+ *   <li>BLOCKED — RAM verdict says blocked: refuse immediately, show locked dialog.</li>
+ *   <li>UNKNOWN — no verdict at all: refuse immediately (fail-closed), show locked dialog with manual-scan button.</li>
+ *   <li>SYNCING — a scan or live cloud query is already in flight for this id: refuse for now;
+ *       caller attaches a one-shot {@link CloudFetchCallback} via {@link #queryLive} which re-presents
+ *       the chat automatically if the live result is ALLOWED.</li>
+ * </ul>
+ *
+ * <p>Canonical id: unified here (migrated from {@code PuregramBridge.toCanonicalDialogId}).
+ * Legacy call sites should delegate to {@link #toCanonicalId}; the old method is kept
+ * as a thin forwarder for compatibility.
+ *
+ * <p>Threading: {@link #decide} is O(1) RAM-only and safe on the UI thread.
+ * {@link #queryLive} never blocks: it fans out through {@link CloudChannelSaver#queryFromCloud}
+ * (background executor + main-thread callback) and coalesces concurrent callers per canonical id.
+ *
+ * <p>verdictChanged broadcast: when a live query (or scan save) changes the cached verdict,
+ * {@link ContentGuardManager} posts the new global event
+ * {@link NotificationCenter#puregramVerdictChanged} with args
+ * {@code (Long canonicalId, Boolean allowed)} via the global NotificationCenter instance,
+ * so ChatActivity/TopicsFragment (Subagent 2) can auto-unlock without polling.
+ * A dedicated event id was chosen over reusing {@code updateInterfaces} with a custom mask
+ * so observers never confuse verdict flips with generic UI refreshes.
+ */
+public final class ChannelAccessGate {
+
+    private ChannelAccessGate() {}
+
+    public enum Verdict {
+        ALLOWED,
+        BLOCKED,
+        UNKNOWN,
+        SYNCING
+    }
+
+    /** In-flight live queries per canonical id; each entry fans out to all coalesced callbacks. */
+    private static final ConcurrentHashMap<Long, List<CloudFetchCallback>> inFlight = new ConcurrentHashMap<>();
+
+    /**
+     * Unified canonical dialog id. Migrated verbatim from PuregramBridge:27-34.
+     */
+    public static long toCanonicalId(long id, boolean isChannel) {
+        if (id < 0) {
+            String str = String.valueOf(id);
+            if (str.startsWith("-100")) return id;
+            return isChannel ? (-1000000000000L + id) : id;
+        }
+        return isChannel ? (-1000000000000L - id) : -id;
+    }
+
+    /**
+     * Gate scope: channels + groups (megagroups included). Never matches users / secret chats.
+     */
+    public static boolean isChatInScope(TLRPC.Chat chat) {
+        return chat != null && ChatObject.isChannel(chat);
+    }
+
+    /**
+     * O(1) RAM-only synchronous decision. Safe to call on the UI thread.
+     */
+    public static Verdict decide(long canonicalId, String username) {
+        ContentGuardManager mgr = ContentGuardManager.getInstance();
+        if (mgr.isScanning(canonicalId) || isInFlight(canonicalId)) {
+            return Verdict.SYNCING;
+        }
+        ChannelStatus status = mgr.getChannelStatus(canonicalId, username);
+        if (status == ChannelStatus.BLOCKED) {
+            return Verdict.BLOCKED;
+        }
+        if (status == ChannelStatus.ALLOWED) {
+            return mgr.isVerdictFresh(canonicalId) ? Verdict.ALLOWED : Verdict.SYNCING;
+        }
+        return Verdict.UNKNOWN;
+    }
+
+    public static boolean isInFlight(long canonicalId) {
+        return inFlight.containsKey(canonicalId);
+    }
+
+    /**
+     * Live cloud verdict with per-canonicalId in-flight dedup (double-tap / two-screen safe).
+     * Concurrent callers for the same id are coalesced: only the first triggers a network
+     * fetch, the rest are appended to the same fan-out list. Never blocks the calling thread.
+     */
+    public static void queryLive(long canonicalId, String username, CloudFetchCallback callback) {
+        List<CloudFetchCallback> existing = inFlight.get(canonicalId);
+        if (existing != null) {
+            synchronized (existing) {
+                existing.add(callback);
+            }
+            return;
+        }
+        List<CloudFetchCallback> bucket = new ArrayList<>(2);
+        bucket.add(callback);
+        List<CloudFetchCallback> raced = inFlight.putIfAbsent(canonicalId, bucket);
+        if (raced != null) {
+            synchronized (raced) {
+                raced.add(callback);
+            }
+            return;
+        }
+        final List<CloudFetchCallback> mine = bucket;
+        CloudChannelSaver.queryFromCloud(canonicalId, username, new CloudFetchCallback() {
+            @Override
+            public void onResult(ChannelStatus status, String reason) {
+                if (status == ChannelStatus.ALLOWED || status == ChannelStatus.BLOCKED) {
+                    ContentGuardManager.getInstance().updateCacheAfterScan(
+                            canonicalId, username, status == ChannelStatus.ALLOWED);
+                }
+                drainSuccess(canonicalId, mine, status, reason);
+            }
+
+            @Override
+            public void onError(String error) {
+                drainError(canonicalId, mine, error);
+            }
+        });
+    }
+
+    private static void drainSuccess(long canonicalId, List<CloudFetchCallback> bucket,
+                                     ChannelStatus status, String reason) {
+        inFlight.remove(canonicalId);
+        List<CloudFetchCallback> copy;
+        synchronized (bucket) {
+            copy = new ArrayList<>(bucket);
+        }
+        for (CloudFetchCallback cb : copy) {
+            if (cb == null) continue;
+            try {
+                cb.onResult(status, reason);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static void drainError(long canonicalId, List<CloudFetchCallback> bucket, String error) {
+        inFlight.remove(canonicalId);
+        List<CloudFetchCallback> copy;
+        synchronized (bucket) {
+            copy = new ArrayList<>(bucket);
+        }
+        for (CloudFetchCallback cb : copy) {
+            if (cb == null) continue;
+            try {
+                cb.onError(error);
+            } catch (Exception ignored) {}
+        }
+    }
+}

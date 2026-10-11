@@ -44,9 +44,13 @@ public class CloudChannelSaver {
             return;
         }
 
-        // Update local RAM cache immediately so user isn't blocked if allowed
+        // Update local RAM cache immediately so user isn't blocked if allowed.
+        // Grey-zone rule (unified threshold): any shouldBan=true caches as BLOCKED even when
+        // confidence < 80 (review-needed). isBanned() (shouldBan && conf>=80) stays for UI badges;
+        // the cache decision here is the strict one: allowed = !hasError && !shouldBan.
         long channelId = ChatObject.isChannel(chat) ? (-1000000000000L - chat.id) : -chat.id;
-        ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, result.isSafe());
+        boolean allowed = !result.hasError && !result.shouldBan;
+        ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
 
         ICloudStorageDriver driver = getActiveDriver();
         if (driver != null && driver.isConfigured()) {
@@ -67,6 +71,33 @@ public class CloudChannelSaver {
                 callback.onError("المشغل السحابي غير مهيأ.");
             }
         }
+    }
+
+    /**
+     * TTL-aware live query: serves fresh ALLOWED verdicts straight from RAM
+     * (freshness delegated to {@link ContentGuardManager#isVerdictFresh}),
+     * otherwise fans out through the gate's per-canonicalId in-flight coalescing.
+     * Never blocks the calling thread. When the driver is not configured the
+     * error is an explicit Arabic fail-closed message (no silent UNKNOWN).
+     */
+    public static void queryWithTtl(long canonicalId, String username, CloudFetchCallback callback) {
+        ContentGuardManager mgr = ContentGuardManager.getInstance();
+        if (mgr.isVerdictFresh(canonicalId)
+                && mgr.getChannelStatus(canonicalId, username)
+                        == org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED) {
+            if (callback != null) {
+                callback.onResult(org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED, null);
+            }
+            return;
+        }
+        ICloudStorageDriver driver = getActiveDriver();
+        if (driver == null || !driver.isConfigured()) {
+            if (callback != null) {
+                callback.onError("السحابة غير مهيأة — تعذّر التحقق الحي؛ يُطبق الحجب الاحترازي (fail-closed).");
+            }
+            return;
+        }
+        org.telegram.messenger.puregram.guard.ChannelAccessGate.queryLive(canonicalId, username, callback);
     }
 
     public static void syncAllRules(CloudBulkSyncCallback callback) {

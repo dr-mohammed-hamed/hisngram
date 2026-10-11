@@ -291,6 +291,13 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     private boolean canShowProgress;
     private ImageView closeReportSpam;
 
+    // Puregram defensive in-fragment lock (fail-closed, manual-scan-only).
+    // Mirrors the ChatActivity gate for forum entry points that bypass
+    // MessagesController.checkCanOpenChat. Never auto-starts an AI scan.
+    private boolean gateLocked;
+    private long gateCanonicalId;
+    private org.telegram.messenger.puregram.ui.PuregramGateView gateView;
+
     @Override
     public View getFullscreenView() {
         return fullscreenView;
@@ -1516,6 +1523,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             getMessagesController().getBoostsController().getBoostsStats(-chatId, boostsStatus -> this.boostsStatus = boostsStatus);
         }
 
+        // Puregram defensive lock: cover forum entry points that bypassed
+        // checkCanOpenChat. Back button still finishes normally (no interception).
+        showPuregramGateIfLocked();
+
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         return fragmentView;
     }
@@ -2534,7 +2545,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
         TLRPC.User userLocal = getMessagesController().getUser(-chatId);
 
-        if (UserObject.isBotForum(userLocal)) {
+        // Puregram defensive lock: while locked, skip avatar image setup (avoids
+        // leaking channel art) and ensure the fullscreen gate overlay is showing.
+        // Title/subtitle below still update so the header stays consistent.
+        if (gateLocked) {
+            showPuregramGateIfLocked();
+        } else if (UserObject.isBotForum(userLocal)) {
             avatarContainer.setUserAvatar(userLocal);
         } else if (ChatObject.isMonoForum(chatLocal)) {
             final TLRPC.Chat mfChatLocal = getMessagesController().getChat(chatLocal.linked_monoforum_id);
@@ -2694,7 +2710,24 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public boolean onFragmentCreate() {
-        getMessagesController().loadFullChat(chatId, 0, true);
+        // Puregram defensive gate: evaluate synchronously before any topic or
+        // chat-full loading. If not ALLOWED, skip loadFullChat / startShortPoll /
+        // topic list loading until a verdictChanged ALLOWED arrives (auto-unlock).
+        // Manual scan only — no auto-scan here.
+        TLRPC.Chat gateChat = getMessagesController().getChat(chatId);
+        if (gateChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(gateChat)) {
+            long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(gateChat.id, ChatObject.isChannel(gateChat));
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, gateChat.username);
+            if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                gateLocked = true;
+                gateCanonicalId = canonical;
+            }
+        }
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.puregramVerdictChanged);
+        if (!gateLocked) {
+            getMessagesController().loadFullChat(chatId, 0, true);
+        }
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.storiesUpdated);
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.chatInfoDidLoad);
@@ -2711,7 +2744,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         SelectAnimatedEmojiDialog.preload(currentAccount);
 
         TLRPC.Chat chatLocal = getMessagesController().getChat(chatId);
-        if (ChatObject.isChannel(chatLocal)) {
+        if (!gateLocked && ChatObject.isChannel(chatLocal)) {
             getMessagesController().startShortPoll(chatLocal, classGuid, false);
         }
         //TODO remove when server start send in get diff
@@ -2729,6 +2762,16 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public void onFragmentDestroy() {
         notificationsLocker.unlock();
+        // Puregram gate teardown: drop the lock overlay and unsubscribe from the
+        // global verdict event (back button path finishes normally through here).
+        gateLocked = false;
+        if (gateView != null) {
+            AndroidUtilities.removeFromParent(gateView);
+            gateView = null;
+        }
+        try {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.puregramVerdictChanged);
+        } catch (Exception ignored) {}
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.storiesUpdated);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatWasBoostedByUser);
         NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.chatInfoDidLoad);
@@ -2753,7 +2796,95 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         }
     }
 
+    // ---- Puregram defensive in-fragment lock (fail-closed, manual-scan-only) ----
+
+    private void onPuregramVerdictChanged(Object... args) {
+        if (!gateLocked || args == null || args.length < 2) {
+            return;
+        }
+        long changedId = 0;
+        boolean allowed = false;
+        try {
+            changedId = (Long) args[0];
+            allowed = (Boolean) args[1];
+        } catch (Exception e) {
+            return;
+        }
+        if (changedId != gateCanonicalId || !allowed) {
+            if (changedId == gateCanonicalId && gateView != null) {
+                final boolean blocked = !allowed;
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (gateView != null) {
+                        gateView.setVerdictText(blocked);
+                    }
+                });
+            }
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!gateLocked) {
+                return;
+            }
+            gateLocked = false;
+            if (gateView != null) {
+                gateView.setScanning(false);
+                AndroidUtilities.removeFromParent(gateView);
+                gateView = null;
+            }
+            TLRPC.Chat chat = getMessagesController().getChat(chatId);
+            if (chat != null && ChatObject.isChannel(chat)) {
+                getMessagesController().startShortPoll(chat, classGuid, false);
+            }
+            getMessagesController().loadFullChat(chatId, 0, true);
+            updateChatInfo();
+            updateTopicsList(false, false);
+            checkForLoadMore();
+        });
+    }
+
+    private void showPuregramGateIfLocked() {
+        if (!gateLocked || contentView == null || getContext() == null) {
+            return;
+        }
+        if (gateView != null && gateView.getParent() != null) {
+            return;
+        }
+        if (gateView == null) {
+            gateView = new org.telegram.messenger.puregram.ui.PuregramGateView(getContext());
+            gateView.setOnScanClickListener(v -> {
+                TLRPC.Chat chat = getCurrentChat();
+                if (chat == null || gateView == null) {
+                    return;
+                }
+                gateView.setScanning(true);
+                org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(TopicsFragment.this, chat);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (gateView != null && gateLocked) {
+                        gateView.setScanning(false);
+                    }
+                }, 60000);
+            });
+        }
+        boolean blocked = false;
+        TLRPC.Chat chat = getCurrentChat();
+        if (chat != null) {
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username);
+            blocked = verdict == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.BLOCKED;
+        }
+        gateView.setVerdictText(blocked);
+        AndroidUtilities.removeFromParent(gateView);
+        contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        gateView.bringToFront();
+    }
+
     private void updateTopicsList(boolean animated, boolean enalbeEnterAnimation) {
+        // Puregram defensive lock: skip topic loading while locked.
+        // Unlock path clears gateLocked BEFORE reloading, so post-unlock loads proceed.
+        if (gateLocked) {
+            checkLoading();
+            return;
+        }
         if (!animated && updateAnimated) {
             animated = true;
         }
@@ -2811,6 +2942,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.puregramVerdictChanged) {
+            onPuregramVerdictChanged(args);
+            return;
+        }
         if (id == NotificationCenter.chatInfoDidLoad) {
             TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
             if (chatFull.participants != null && this.chatFull != null) {

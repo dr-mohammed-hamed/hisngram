@@ -11,6 +11,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.ImageLocation;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelScanData;
 import org.telegram.tgnet.ConnectionsManager;
@@ -152,8 +153,10 @@ public final class AIChannelFetcher {
                 ));
             }
 
-            // Download photos in bypass mode safely
-            downloadPhotosSafely(photosToDownload, progressCallback);
+            // Download photos in bypass mode safely (scoped to THIS channel so no other
+            // channel is unblocked while its media loads).
+            long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+            downloadPhotosSafely(canonicalId, photosToDownload, progressCallback);
 
             // Read downloaded files into byte arrays
             int account = UserConfig.selectedAccount;
@@ -181,58 +184,80 @@ public final class AIChannelFetcher {
         }
     }
 
+    /**
+     * Legacy global-bypass entry point. Kept for compatibility; prefer
+     * {@link #downloadPhotosSafely(long, ArrayList, AIProgressCallback)} with the
+     * channel's canonical id so the bypass never leaks to other channels.
+     */
     private static void downloadPhotosSafely(ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback) {
         if (photos.isEmpty()) return;
 
         int account = UserConfig.selectedAccount;
         ContentGuardManager.setBypassMode(true);
         try {
-            for (TLRPC.PhotoSize ps : photos) {
-                File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
-                if (file == null || !file.exists()) {
-                    FileLoader.getInstance(account).loadFile(
-                        ImageLocation.getForPhoto(ps, null),
-                        null,
-                        null,
-                        FileLoader.PRIORITY_HIGH,
-                        1
-                    );
-                }
-            }
-
-            long start = System.currentTimeMillis();
-            while (System.currentTimeMillis() - start < MAX_WAIT_MS) {
-                boolean allReady = true;
-                int downloaded = 0;
-
-                for (TLRPC.PhotoSize ps : photos) {
-                    File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
-                    if (file != null && file.exists() && file.length() > 0) {
-                        downloaded++;
-                    } else {
-                        allReady = false;
-                    }
-                }
-
-                if (progressCallback != null) {
-                    final int count = downloaded;
-                    final int total = photos.size();
-                    mainHandler.post(() -> progressCallback.onProgress(-1, -1, count, total, "⏳ تنزيل الصور: " + count + "/" + total));
-                }
-
-                if (allReady) {
-                    break;
-                }
-
-                try {
-                    Thread.sleep(CHECK_INTERVAL_MS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
+            downloadPhotosInternal(photos, progressCallback, account);
         } finally {
             ContentGuardManager.setBypassMode(false);
+        }
+    }
+
+    /** Channel-scoped bypass: only {@code canonicalId} is unblocked during the download wait. */
+    private static void downloadPhotosSafely(long canonicalId, ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback) {
+        if (photos.isEmpty()) return;
+
+        int account = UserConfig.selectedAccount;
+        ContentGuardManager.setBypassModeForChannel(canonicalId, true);
+        try {
+            downloadPhotosInternal(photos, progressCallback, account);
+        } finally {
+            ContentGuardManager.setBypassModeForChannel(canonicalId, false);
+        }
+    }
+
+    private static void downloadPhotosInternal(ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback, int account) {
+        for (TLRPC.PhotoSize ps : photos) {
+            File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
+            if (file == null || !file.exists()) {
+                FileLoader.getInstance(account).loadFile(
+                    ImageLocation.getForPhoto(ps, null),
+                    null,
+                    null,
+                    FileLoader.PRIORITY_HIGH,
+                    1
+                );
+            }
+        }
+
+        long start = System.currentTimeMillis();
+        while (System.currentTimeMillis() - start < MAX_WAIT_MS) {
+            boolean allReady = true;
+            int downloaded = 0;
+
+            for (TLRPC.PhotoSize ps : photos) {
+                File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
+                if (file != null && file.exists() && file.length() > 0) {
+                    downloaded++;
+                } else {
+                    allReady = false;
+                }
+            }
+
+            if (progressCallback != null) {
+                final int count = downloaded;
+                final int total = photos.size();
+                mainHandler.post(() -> progressCallback.onProgress(-1, -1, count, total, "⏳ تنزيل الصور: " + count + "/" + total));
+            }
+
+            if (allReady) {
+                break;
+            }
+
+            try {
+                Thread.sleep(CHECK_INTERVAL_MS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
         }
     }
 

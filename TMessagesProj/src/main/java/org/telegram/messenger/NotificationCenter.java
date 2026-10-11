@@ -383,6 +383,9 @@ public class NotificationCenter {
     public static final int webBrowserSettingsUpdate = totalEvents++;
     public static final int communityPendingRequestsUpdate = totalEvents++;
     public static final int communitySwitchedCollapsed = totalEvents++;
+    // Puregram pre-open gate: posted (global instance) as (Long canonicalId, Boolean allowed)
+    // whenever ContentGuardManager.updateCacheAfterScan/updateBatchCache flips a verdict.
+    public static final int puregramVerdictChanged = totalEvents++;
 
     public static boolean alreadyLogged;
 
