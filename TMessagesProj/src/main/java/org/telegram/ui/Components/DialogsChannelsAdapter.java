@@ -194,6 +194,13 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
     private int searchChannelsId;
     public String query;
     private void searchMessages(boolean next) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            messages.clear();
+            loadingMessages = false;
+            loadingChannels = false;
+            update(true);
+            return;
+        }
         loadingMessages = true;
         final int searchId = ++searchChannelsId;
         TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
@@ -248,6 +255,11 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         }, next ? 800 : 0);
 
         if (!next) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                loadingChannels = false;
+                update(true);
+                return;
+            }
             loadingChannels = true;
             TLRPC.TL_contacts_search req2 = new TLRPC.TL_contacts_search();
             req2.limit = 20;
@@ -334,6 +346,18 @@ public class DialogsChannelsAdapter extends UniversalAdapter {
         if (TextUtils.equals(query, this.query)) return;
         this.query = query;
         AndroidUtilities.cancelRunOnUIThread(searchMessagesRunnable);
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            messages.clear();
+            searchChannels.clear();
+            searchRecommendedChannels.clear();
+            searchMyChannels.clear();
+            loadingMessages = false;
+            loadingChannels = false;
+            hasMore = false;
+            nextRate = 0;
+            update(true);
+            return;
+        }
         if (TextUtils.isEmpty(this.query)) {
             messages.clear();
             searchChannels.clear();

@@ -661,6 +661,45 @@ public class FilteredSearchView extends FrameLayout implements NotificationCente
                     ArrayList<TLRPC.User> encUsers = new ArrayList<>();
                     MessagesStorage.getInstance(currentAccount).localSearch(0, finalQuery, resultArray, resultArrayNames, encUsers, null, includeFolder ? 1 : 0);
                 }
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() && dialogId == 0 && communityId == 0) {
+                    final ArrayList<Object> finalResultArrayLocal = resultArray;
+                    final ArrayList<FiltersView.DateData> dateDataLocal = new ArrayList<>();
+                    FiltersView.fillTipDates(finalQuery, dateDataLocal);
+                    lastMessagesSearchString = finalQuery;
+                    lastSearchFilterQueryString = currentSearchFilterQueryString;
+                    AndroidUtilities.runOnUIThread(() -> {
+                        if (requestId != requestIndex) {
+                            return;
+                        }
+                        isLoading = false;
+                        emptyView.showProgress(false);
+                        if (!filterAndQueryIsSame) {
+                            messages.clear();
+                            messagesById.clear();
+                            sections.clear();
+                            sectionArrays.clear();
+                        }
+                        totalCount = messages.size();
+                        currentDataQuery = finalQuery;
+                        endReached = true;
+                        if (!filterAndQueryIsSame) {
+                            localTipChats.clear();
+                            if (finalResultArrayLocal != null) {
+                                localTipChats.addAll(finalResultArrayLocal);
+                            }
+                            localTipDates.clear();
+                            localTipDates.addAll(dateDataLocal);
+                            if (delegate != null) {
+                                delegate.updateFiltersView(TextUtils.isEmpty(currentDataQuery), localTipChats, localTipDates, localTipArchive);
+                            }
+                        }
+                        firstLoading = false;
+                        if (adapter != null) {
+                            adapter.notifyDataSetChanged();
+                        }
+                    });
+                    return;
+                }
 
                 final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
                 req.limit = 20;
