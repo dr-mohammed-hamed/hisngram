@@ -6856,10 +6856,16 @@ public class MessageObject {
     }
 
     public static boolean isAnimatedStickerDocument(TLRPC.Document document) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return false;
+        }
         return document != null && document.mime_type.equals("video/webm");
     }
 
     public static boolean isStaticStickerDocument(TLRPC.Document document) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return false;
+        }
         return document != null && document.mime_type.equals("image/webp");
     }
 
@@ -8427,11 +8433,17 @@ public class MessageObject {
     }
 
     public boolean isYouTubeVideo() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isInternalYouTubeDisabled()) {
+            return false;
+        }
         return getMedia(messageOwner) instanceof TLRPC.TL_messageMediaWebPage && getMedia(messageOwner).webpage != null && !TextUtils.isEmpty(getMedia(messageOwner).webpage.embed_url) && "YouTube".equals(getMedia(messageOwner).webpage.site_name);
     }
 
     private Boolean isEmbedVideoCached;
     public boolean isEmbedVideo() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isInternalYouTubeDisabled()) {
+            return isEmbedVideoCached = false;
+        }
         if (isEmbedVideoCached != null) return messageOwner != null && messageOwner.media != null && messageOwner.media.webpage != null && isEmbedVideoCached;
         return isEmbedVideoCached = messageOwner != null && messageOwner.media != null && messageOwner.media.webpage != null && !TextUtils.isEmpty(WebPlayerView.getYouTubeVideoId(messageOwner.media.webpage.url));
     }
@@ -10223,6 +10235,9 @@ public class MessageObject {
     }
 
     public static boolean isStickerDocument(TLRPC.Document document) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return false;
+        }
         if (document != null) {
             for (int a = 0; a < document.attributes.size(); a++) {
                 TLRPC.DocumentAttribute attribute = document.attributes.get(a);
@@ -10235,6 +10250,9 @@ public class MessageObject {
     }
 
     public static boolean isVideoStickerDocument(TLRPC.Document document) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return false;
+        }
         if (document != null) {
             for (int a = 0; a < document.attributes.size(); a++) {
                 TLRPC.DocumentAttribute attribute = document.attributes.get(a);
@@ -10260,6 +10278,9 @@ public class MessageObject {
     }
 
     public static boolean isAnimatedStickerDocument(TLRPC.Document document, boolean allowWithoutSet) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return false;
+        }
         if (document != null && ("application/x-tgsticker".equals(document.mime_type) && !document.thumbs.isEmpty() || "application/x-tgsdice".equals(document.mime_type))) {
             if (allowWithoutSet) {
                 return true;

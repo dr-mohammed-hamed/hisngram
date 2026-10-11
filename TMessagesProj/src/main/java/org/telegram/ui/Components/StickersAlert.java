@@ -1959,6 +1959,9 @@ public class StickersAlert extends BottomSheet implements NotificationCenter.Not
 
     @Override
     public void show() {
+        if (org.telegram.messenger.puregram.PuregramBridge.areStickersDisabled()) {
+            return;
+        }
         super.show();
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.stopAllHeavyOperations, 4);
     }

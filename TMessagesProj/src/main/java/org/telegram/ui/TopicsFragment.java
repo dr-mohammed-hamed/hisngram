@@ -646,6 +646,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     finishFragment();
                     return;
                 }
+                if (org.telegram.messenger.puregram.PuregramBridge.onMenuItemClick(id, TopicsFragment.this, getCurrentChat())) {
+                    return;
+                }
                 TLRPC.TL_forumTopic topic;
                 switch (id) {
                     case toggle_id:
@@ -868,6 +871,10 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         other = menu.addItem(0, R.drawable.ic_ab_other, themeDelegate);
         other.setContentDescription(getString(R.string.AccDescrMoreOptions));
         other.addSubItem(toggle_id, R.drawable.msg_discussion, getString(R.string.TopicViewAsMessages));
+        TLRPC.Chat currentChatLocal = getCurrentChat();
+        if (currentChatLocal != null) {
+            org.telegram.messenger.puregram.PuregramBridge.addScanMenuItem(other, currentChatLocal);
+        }
         addMemberSubMenu = other.addSubItem(add_member_id, R.drawable.msg_addcontact, getString(R.string.AddMember));
         boostGroupSubmenu = other.addSubItem(boost_group_id, 0, new RLottieDrawable(R.raw.boosts, AndroidUtilities.dp(24), AndroidUtilities.dp(24)), getString(R.string.BoostingBoostGroupMenu), true, false);
         createTopicSubmenu = other.addSubItem(create_topic_id, R.drawable.msg_topic_create, getString(R.string.CreateTopic));

@@ -162,10 +162,16 @@ android {
         def localAppId = rootProject.ext.getLocalProp("APP_ID", "4")
         def localAppHash = rootProject.ext.getLocalProp("APP_HASH", "014b35b6184100b085b0d0572f9b5103")
         def localHuaweiAppId = rootProject.ext.getLocalProp("HUAWEI_APP_ID", "101184875")
+        def localSupabaseUrl = rootProject.ext.getLocalProp("SUPABASE_URL", "")
+        def localSupabaseKey = rootProject.ext.getLocalProp("SUPABASE_KEY", "")
+        def localGeminiApiKey = rootProject.ext.getLocalProp("GEMINI_API_KEY", "")
 
         buildConfigField "int", "APP_ID", localAppId
         buildConfigField "String", "APP_HASH", "\"" + localAppHash + "\""
         buildConfigField "String", "HUAWEI_APP_ID", "\"" + localHuaweiAppId + "\""
+        buildConfigField "String", "SUPABASE_URL", "\"" + localSupabaseUrl + "\""
+        buildConfigField "String", "SUPABASE_KEY", "\"" + localSupabaseKey + "\""
+        buildConfigField "String", "GEMINI_API_KEY", "\"" + localGeminiApiKey + "\""
     }
 
     buildTypes {

@@ -234,6 +234,14 @@ public class EmbedBottomSheet extends BottomSheet {
         }
         String youtubeId = message != null && message.messageOwner.media != null && message.messageOwner.media.webpage != null ? WebPlayerView.getYouTubeVideoId(url) : null;
         if (youtubeId != null) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isInternalYouTubeDisabled()) {
+                String finalUrl = originalUrl != null ? originalUrl : url;
+                if (seekTime > 0) {
+                    finalUrl += (finalUrl.contains("?") ? "&" : "?") + "t=" + seekTime;
+                }
+                org.telegram.messenger.browser.Browser.openUrl(fragment.getParentActivity(), finalUrl);
+                return;
+            }
             PhotoViewer.getInstance().setParentActivity(fragment);
             PhotoViewer.getInstance().openPhoto(message, seekTime, null, 0, 0, 0, photoViewerProvider);
         } else {

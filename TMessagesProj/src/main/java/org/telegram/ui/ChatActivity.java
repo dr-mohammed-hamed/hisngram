@@ -3688,6 +3688,9 @@ public class ChatActivity extends BaseFragment implements
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(final int id) {
+                if (org.telegram.messenger.puregram.PuregramBridge.onMenuItemClick(id, ChatActivity.this, currentChat)) {
+                    return;
+                }
                 if (id == -1) {
                     if (isInPollAddOptionMode()) {
                         pollAddOptionModeClose();
@@ -4295,6 +4298,7 @@ public class ChatActivity extends BaseFragment implements
                 userFull = getMessagesController().getUserFull(currentUser.id);
             }
             headerItem = menu.addItem(chat_menu_options, otherIcon);
+            org.telegram.messenger.puregram.PuregramBridge.addScanMenuItem(headerItem, currentChat);
             headerItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
                 @Override
                 public void onShowSubMenu() {
@@ -32619,7 +32623,13 @@ public class ChatActivity extends BaseFragment implements
                     updateGreetInfo();
                 } else {
                     emptyView = new TextView(getContext());
-                    emptyView.setText(emptyMessage);
+                    CharSequence puregramEmpty = org.telegram.messenger.puregram.ui.PuregramScanUIHelper.createEmptyViewMessage(ChatActivity.this, currentChat);
+                    if (puregramEmpty != null) {
+                        emptyView.setText(puregramEmpty);
+                        emptyView.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+                    } else {
+                        emptyView.setText(emptyMessage);
+                    }
                     emptyView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
                     emptyView.setGravity(Gravity.CENTER);
                     emptyView.setTextColor(getThemedColor(Theme.key_chat_serviceText));

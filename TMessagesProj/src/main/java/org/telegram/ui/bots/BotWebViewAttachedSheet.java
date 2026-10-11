@@ -1369,6 +1369,10 @@ public class BotWebViewAttachedSheet implements NotificationCenter.NotificationC
         show(lowBounce, false);
     }
     public void show(boolean lowBounce, boolean instant) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            dismiss();
+            return;
+        }
         if (!AndroidUtilities.isSafeToShow(getContext())) return;
 
         windowView.setAlpha(0f);

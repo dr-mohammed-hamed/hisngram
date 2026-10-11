@@ -199,6 +199,9 @@ public static VideoAds make(
             return;
         }
 
+        if (org.telegram.messenger.puregram.PuregramBridge.shouldBlockAds(dialogId)) {
+            return;
+        }
         loading = true;
 
         TLRPC.TL_messages_getSponsoredMessages req = new TLRPC.TL_messages_getSponsoredMessages();
