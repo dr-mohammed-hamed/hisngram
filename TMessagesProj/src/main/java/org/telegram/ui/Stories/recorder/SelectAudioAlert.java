@@ -544,6 +544,14 @@ public class SelectAudioAlert extends BottomSheetWithRecyclerListView implements
 
         loadingSharedAudio = true;
 
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            loadingSharedAudio = false;
+            sharedAudioHasMore = false;
+            sharedAudio.clear();
+            adapter.update(true);
+            return;
+        }
+
         final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
         req.filter = new TLRPC.TL_inputMessagesFilterMusic();
         req.q = lastLoadingSharedAudioQuery = query == null ? "" : query;

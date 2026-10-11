@@ -2762,6 +2762,11 @@ public class MediaController implements AudioManager.OnAudioFocusChangeListener,
                     }
                     request = req;
                 } else {
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        loadingPlaylist = false;
+                        playlistGlobalSearchParams.endReached = true;
+                        return;
+                    }
                     final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
                     req.limit = 20;
                     req.q = playlistGlobalSearchParams.query;

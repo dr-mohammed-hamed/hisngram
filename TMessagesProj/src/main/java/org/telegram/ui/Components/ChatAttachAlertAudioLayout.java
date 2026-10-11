@@ -837,6 +837,14 @@ public class ChatAttachAlertAudioLayout extends ChatAttachAlert.AttachAlertLayou
             searchChatsRequestId = -1;
         }
 
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            foundInChats.clear();
+            loadingSearchChats = false;
+            searchChatsHasMore = false;
+            updateWithSavingScroll();
+            return;
+        }
+
         final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
         req.filter = new TLRPC.TL_inputMessagesFilterMusic();
         lastSearchChatsQuery = query;

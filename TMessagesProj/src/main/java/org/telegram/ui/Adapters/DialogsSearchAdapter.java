@@ -546,6 +546,19 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             }
             return;
         }
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            searchResultMessages.clear();
+            messagesSearchEndReached = true;
+            forceLoadingMessages = false;
+            if (waitingResponseCount > 0) {
+                waitingResponseCount--;
+            }
+            if (delegate != null) {
+                delegate.searchStateChanged(waitingResponseCount > 0, true);
+            }
+            notifyDataSetChanged();
+            return;
+        }
 
         final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
         req.broadcasts_only = (currentMessagesFilter.flags & 2) != 0;
@@ -1113,7 +1126,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                 ConnectionsManager.getInstance(currentAccount).cancelRequest(sponsoredReqId, true);
                 sponsoredReqId = 0;
             }
-            if (query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled()) {
+            if (query == null || query.length() < 4 || UserConfig.getInstance(currentAccount).isPremium() && MessagesController.getInstance(currentAccount).isSponsoredDisabled() || org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
                 sponsoredQuery = null;
             } else {
                 final TLRPC.TL_contacts_getSponsoredPeers req = new TLRPC.TL_contacts_getSponsoredPeers();
@@ -1218,7 +1231,7 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             }
 
             String hashtag = null, hashtagUsername = null;
-            if (allowPublicPosts && query != null) {
+            if (allowPublicPosts && !org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() && query != null) {
                 String tquery = query.trim();
                 if (tquery.length() > 1 && (tquery.charAt(0) == '#' || tquery.charAt(0) == '$')) {
                     int atIndex = tquery.indexOf('@');
@@ -1250,7 +1263,19 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                     if (searchId != lastSearchId) {
                         return;
                     }
-                    if (needMessagesSearch != 2 && dialogsType != DialogsActivity.DIALOGS_TYPE_GROUPS_ONLY && dialogsType != DialogsActivity.DIALOGS_TYPE_CHANNELS_ONLY && delegate.getSearchForumDialogId() == 0) {
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        searchAdapterHelper.clear();
+                        lastGlobalSearchId = searchId;
+                        searchWas = true;
+                        waitingResponseCount--;
+                        if (delegate != null) {
+                            delegate.searchStateChanged(waitingResponseCount > 0, true);
+                        }
+                        notifyDataSetChanged();
+                        if (delegate != null) {
+                            delegate.runResultsEnterAnimation();
+                        }
+                    } else if (needMessagesSearch != 2 && dialogsType != DialogsActivity.DIALOGS_TYPE_GROUPS_ONLY && dialogsType != DialogsActivity.DIALOGS_TYPE_CHANNELS_ONLY && delegate.getSearchForumDialogId() == 0) {
                         searchAdapterHelper.queryServerSearch(
                             query,
                             true,
@@ -1373,6 +1398,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             globalSearchCount = 3;
         }
         int globalCount = globalSearchCount + sponsoredPeers.size();
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            globalCount = 0;
+        }
         int phoneCount = searchAdapterHelper.getPhoneSearch().size();
         if (phoneCount > 3 && phoneCollapsed) {
             phoneCount = 3;
@@ -1476,6 +1504,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             globalSearchCount = 3;
         }
         int globalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            globalCount = 0;
+        }
         if (i >= 0 && i < localCount) {
             return searchResult.get(i);
         }
@@ -1545,6 +1576,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             globalSearchCount = 3;
         }
         int globalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            globalCount = 0;
+        }
         int contactsCount = searchContacts.size();
         if (contactsCount > 0) {
             if (i >= 0 && i < contactsCount) {
@@ -1795,6 +1829,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                     globalSearchCount = 3;
                 }
                 int globalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    globalCount = 0;
+                }
                 if (!isRecent) {
                     cell.useSeparator = (
                         position != getItemCount() - getRecentItemsCount() - 1 &&
@@ -1978,6 +2015,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
                         globalSearchCount = 3;
                     }
                     int globalCount = globalSearch.isEmpty() && sponsoredPeers.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        globalCount = 0;
+                    }
                     int localMessagesCount = searchForumResultMessages.isEmpty() ? 0 : searchForumResultMessages.size() + 1;
                     int messagesCount = searchResultMessages.isEmpty() ? 0 : searchResultMessages.size() + 1;
                     if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
@@ -2249,6 +2289,9 @@ public class DialogsSearchAdapter extends RecyclerListView.SelectionAdapter {
             globalSearchCount = 3;
         }
         int globalCount = sponsoredPeers.isEmpty() && globalSearch.isEmpty() ? 0 : globalSearchCount + sponsoredPeers.size() + 1;
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            globalCount = 0;
+        }
         int messagesCount = searchResultMessages.isEmpty() ? 0 : searchResultMessages.size() + 1;
         if ((currentMessagesFilter != Filter.All || forceLoadingMessages) && searchResultMessages.isEmpty()) {
             messagesCount = forceLoadingMessages ? 4 : 2;

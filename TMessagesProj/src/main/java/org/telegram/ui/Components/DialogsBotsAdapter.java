@@ -225,6 +225,13 @@ public class DialogsBotsAdapter extends UniversalAdapter {
     private int searchBotsId;
     public String query;
     private void searchMessages(boolean next) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            searchMessages.clear();
+            loadingMessages = false;
+            loadingBots = false;
+            update(true);
+            return;
+        }
         loadingMessages = true;
         final int searchId = ++searchBotsId;
         TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
@@ -279,6 +286,11 @@ public class DialogsBotsAdapter extends UniversalAdapter {
         }, next ? 800 : 0);
 
         if (!next) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                loadingBots = false;
+                update(true);
+                return;
+            }
             loadingBots = true;
             TLRPC.TL_contacts_search req2 = new TLRPC.TL_contacts_search();
             req2.limit = 30;
@@ -362,6 +374,17 @@ public class DialogsBotsAdapter extends UniversalAdapter {
         if (TextUtils.equals(query, this.query)) return;
         this.query = query;
         AndroidUtilities.cancelRunOnUIThread(searchMessagesRunnable);
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            searchMessages.clear();
+            searchMine.clear();
+            searchGlobal.clear();
+            loadingMessages = false;
+            loadingBots = false;
+            hasMore = false;
+            nextRate = 0;
+            update(true);
+            return;
+        }
         if (TextUtils.isEmpty(this.query)) {
             searchMessages.clear();
             update(true);

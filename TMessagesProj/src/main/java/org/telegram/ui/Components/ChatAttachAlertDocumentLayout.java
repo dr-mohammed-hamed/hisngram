@@ -1840,6 +1840,62 @@ public class ChatAttachAlertDocumentLayout extends ChatAttachAlert.AttachAlertLa
                         ArrayList<TLRPC.User> encUsers = new ArrayList<>();
                         accountInstance.getMessagesStorage().localSearch(0, query, resultArray, resultArrayNames, encUsers, null, -1);
                     }
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        final ArrayList<Object> finalResultArrayLocal = resultArray;
+                        final ArrayList<FiltersView.DateData> dateDataLocal = new ArrayList<>();
+                        FiltersView.fillTipDates(query, dateDataLocal);
+                        lastMessagesSearchString = query;
+                        lastSearchFilterQueryString = currentSearchFilterQueryString;
+                        if (requestId != requestIndex) {
+                            return;
+                        }
+                        isLoading = false;
+                        emptyView.showProgress(false);
+                        if (!filterAndQueryIsSame) {
+                            messages.clear();
+                            messagesById.clear();
+                            sections.clear();
+                            sectionArrays.clear();
+                        }
+                        currentDataQuery = query;
+                        endReached = true;
+                        if (messages.isEmpty()) {
+                            if (TextUtils.isEmpty(currentDataQuery) && dialogId == 0 && minDate == 0) {
+                                emptyView.title.setText(LocaleController.getString(R.string.SearchEmptyViewTitle));
+                                emptyView.subtitle.setVisibility(View.VISIBLE);
+                                emptyView.subtitle.setText(LocaleController.getString(R.string.SearchEmptyViewFilteredSubtitleFiles));
+                            } else {
+                                emptyView.title.setText(LocaleController.getString(R.string.SearchEmptyViewTitle2));
+                                emptyView.subtitle.setVisibility(View.VISIBLE);
+                                emptyView.subtitle.setText(LocaleController.getString(R.string.SearchEmptyViewFilteredSubtitle2));
+                            }
+                        }
+                        if (!filterAndQueryIsSame) {
+                            localTipChats.clear();
+                            if (finalResultArrayLocal != null) {
+                                localTipChats.addAll(finalResultArrayLocal);
+                            }
+                            if (query.length() >= 3 && (LocaleController.getString(R.string.SavedMessages).toLowerCase().startsWith(query) || "saved messages".startsWith(query))) {
+                                boolean found = false;
+                                for (int i = 0; i < localTipChats.size(); i++) {
+                                    if (localTipChats.get(i) instanceof TLRPC.User)
+                                        if (UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser().id == ((TLRPC.User) localTipChats.get(i)).id) {
+                                            found = true;
+                                            break;
+                                        }
+                                }
+                                if (!found) {
+                                    localTipChats.add(0, UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser());
+                                }
+                            }
+                            localTipDates.clear();
+                            localTipDates.addAll(dateDataLocal);
+                            updateFiltersView(TextUtils.isEmpty(currentDataQuery), localTipChats, localTipDates, true);
+                        }
+                        firstLoading = false;
+                        notifyDataSetChanged();
+                        return;
+                    }
 
                     final TLRPC.TL_messages_searchGlobal req = new TLRPC.TL_messages_searchGlobal();
                     req.limit = 20;
