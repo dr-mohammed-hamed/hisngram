@@ -138,6 +138,9 @@ public class HashtagSearchController {
     }
 
     public void searchHashtag(String _query, int guid, int searchType, int loadIndex) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isHashtagSearchDisabled()) {
+            return;
+        }
         SearchResult search = getSearchResult(searchType);
         if (search.lastHashtag == null && _query == null) {
             return;

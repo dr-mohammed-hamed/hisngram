@@ -1,0 +1,228 @@
+package org.telegram.messenger.puregram.cloud.drivers;
+
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+
+import org.json.JSONObject;
+import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.FileLog;
+import org.telegram.messenger.puregram.cloud.CloudBulkSyncCallback;
+import org.telegram.messenger.puregram.cloud.CloudFetchCallback;
+import org.telegram.messenger.puregram.cloud.CloudSaveCallback;
+import org.telegram.messenger.puregram.cloud.ICloudStorageDriver;
+import org.telegram.messenger.puregram.config.PuregramConfig;
+import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.model.ChannelScanResult;
+import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.tgnet.TLRPC;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+public class FirebaseDriver implements ICloudStorageDriver {
+
+    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    @Override
+    public String getProviderName() {
+        return PuregramConstants.CLOUD_FIREBASE;
+    }
+
+    @Override
+    public boolean isConfigured() {
+        return !TextUtils.isEmpty(PuregramConfig.getInstance().getCloudUrl());
+    }
+
+    @Override
+    public void saveScanResult(TLRPC.Chat chat, ChannelScanResult result, CloudSaveCallback callback) {
+        if (chat == null || result == null || result.hasError()) {
+            if (callback != null) callback.onError("بيانات القناة غير صالحة.");
+            return;
+        }
+
+        if (!isConfigured()) {
+            if (callback != null) callback.onError("رابط Firebase غير محدد في الإعدادات.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                long channelId = ChatObject.isChannel(chat) ? (-1000000000000L - chat.id) : -chat.id;
+                String status = result.isBanned() ? "blocked" : "allowed";
+                String username = chat.username != null ? chat.username : "";
+
+                String baseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
+                String authKey = PuregramConfig.getInstance().getCloudKey();
+
+                String targetUrl = baseUrl + "/channels/" + channelId + ".json";
+                if (!TextUtils.isEmpty(authKey)) {
+                    targetUrl += "?auth=" + authKey;
+                }
+
+                URL url = new URL(targetUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("PUT");
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                conn.setDoOutput(true);
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+
+                JSONObject payload = new JSONObject();
+                payload.put("channel_id", channelId);
+                payload.put("username", username);
+                payload.put("status", status);
+                payload.put("ban_reason", result.reason);
+                payload.put("confidence_score", result.confidence);
+                payload.put("evidence_summary", result.details);
+                payload.put("updated_at", System.currentTimeMillis());
+
+                byte[] postData = payload.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(postData);
+                }
+
+                int code = conn.getResponseCode();
+                if (code >= 200 && code < 300) {
+                    if (callback != null) mainHandler.post(callback::onSuccess);
+                } else {
+                    if (callback != null) mainHandler.post(() -> callback.onError("Firebase HTTP " + code));
+                }
+            } catch (Exception e) {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.e(e);
+                }
+                if (callback != null) mainHandler.post(() -> callback.onError("خطأ في حفظ Firebase: " + e.getMessage()));
+            }
+        });
+    }
+
+    @Override
+    public void queryChannel(long canonicalId, String username, CloudFetchCallback callback) {
+        if (!isConfigured()) {
+            if (callback != null) callback.onError("رابط Firebase غير محدد.");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                String baseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
+                String authKey = PuregramConfig.getInstance().getCloudKey();
+
+                String targetUrl = baseUrl + "/channels/" + canonicalId + ".json";
+                if (!TextUtils.isEmpty(authKey)) {
+                    targetUrl += "?auth=" + authKey;
+                }
+
+                URL url = new URL(targetUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(8000);
+                conn.setReadTimeout(8000);
+
+                int code = conn.getResponseCode();
+                if (code == 200) {
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    reader.close();
+
+                    String resp = sb.toString().trim();
+                    if (!resp.isEmpty() && !resp.equals("null")) {
+                        JSONObject obj = new JSONObject(resp);
+                        String statusStr = obj.optString("status");
+                        String reason = obj.optString("ban_reason");
+                        ChannelStatus st = "allowed".equalsIgnoreCase(statusStr) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
+                        if (callback != null) mainHandler.post(() -> callback.onResult(st, reason));
+                        return;
+                    }
+                }
+
+                if (callback != null) mainHandler.post(() -> callback.onResult(ChannelStatus.UNKNOWN, null));
+            } catch (Exception e) {
+                if (callback != null) mainHandler.post(() -> callback.onError(e.getMessage()));
+            }
+        });
+    }
+
+    @Override
+    public void fetchAllRules(CloudBulkSyncCallback callback) {
+        if (!isConfigured()) {
+            if (callback != null) callback.onSyncError("Firebase غير مهيأ");
+            return;
+        }
+
+        executor.execute(() -> {
+            try {
+                String baseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
+                String authKey = PuregramConfig.getInstance().getCloudKey();
+
+                String targetUrl = baseUrl + "/channels.json";
+                if (!TextUtils.isEmpty(authKey)) {
+                    targetUrl += "?auth=" + authKey;
+                }
+
+                URL url = new URL(targetUrl);
+                HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(20000);
+
+                int code = conn.getResponseCode();
+                if (code == 200) {
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8));
+                    StringBuilder sb = new StringBuilder();
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        sb.append(line);
+                    }
+                    reader.close();
+
+                    String resp = sb.toString().trim();
+                    if (!resp.isEmpty() && !resp.equals("null")) {
+                        JSONObject root = new JSONObject(resp);
+                        java.util.Map<Long, Boolean> idRules = new java.util.HashMap<>();
+                        java.util.Map<String, Boolean> userRules = new java.util.HashMap<>();
+
+                        java.util.Iterator<String> keys = root.keys();
+                        int count = 0;
+                        while (keys.hasNext()) {
+                            String k = keys.next();
+                            JSONObject item = root.optJSONObject(k);
+                            if (item != null) {
+                                count++;
+                                long id = item.optLong("channel_id");
+                                String username = item.optString("username");
+                                String status = item.optString("status");
+                                boolean allowed = "allowed".equalsIgnoreCase(status);
+                                if (id != 0) idRules.put(id, allowed);
+                                if (!TextUtils.isEmpty(username)) userRules.put(username.toLowerCase(), allowed);
+                            }
+                        }
+
+                        org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchCache(idRules, userRules);
+                        final int finalCount = count;
+                        if (callback != null) mainHandler.post(() -> callback.onSyncSuccess(finalCount));
+                        return;
+                    }
+                    if (callback != null) mainHandler.post(() -> callback.onSyncSuccess(0));
+                } else {
+                    if (callback != null) mainHandler.post(() -> callback.onSyncError("Firebase HTTP " + code));
+                }
+            } catch (Exception e) {
+                if (callback != null) mainHandler.post(() -> callback.onSyncError(e.getMessage()));
+            }
+        });
+    }
+}

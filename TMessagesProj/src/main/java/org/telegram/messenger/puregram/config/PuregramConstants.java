@@ -1,0 +1,44 @@
+package org.telegram.messenger.puregram.config;
+
+public final class PuregramConstants {
+    private PuregramConstants() {}
+
+    public static final String PREFS_NAME = "puregram_settings";
+    public static final String CACHE_PREFS_NAME = "puregram_content_cache";
+
+    public static final String KEY_AI_PROVIDER = "ai_provider";
+    public static final String KEY_AI_API_KEY = "ai_api_key";
+    public static final String KEY_AI_BASE_URL = "ai_base_url";
+    public static final String KEY_AI_MODEL_NAME = "ai_model_name";
+
+    public static final String KEY_CLOUD_PROVIDER = "cloud_provider";
+    public static final String KEY_CLOUD_URL = "cloud_url";
+    public static final String KEY_CLOUD_KEY = "cloud_key";
+
+    public static final String PROVIDER_GEMINI = "Gemini";
+    public static final String PROVIDER_GROQ = "Groq";
+    public static final String PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible";
+
+    public static final String CLOUD_SUPABASE = "Supabase";
+    public static final String CLOUD_FIREBASE = "Firebase";
+    public static final String CLOUD_CUSTOM_HTTP = "Custom-HTTP";
+
+    public static final int MENU_SCAN_CHANNEL_ID = 9991;
+
+    public static final String DHIKR_TEXT = "سبحان الله • الحمد لله • لا إله إلا الله • الله أكبر";
+
+    public static final String DEFAULT_SYSTEM_INSTRUCTION =
+        "أنت نظام ذكاء اصطناعي متخصص في تحليل قنوات تيليجرام وتصنيفها بدقة لحماية الأطفال والأسرة.\n" +
+        "مهمتك تمر بمرحلتين:\n\n" +
+        "المرحلة الأولى: تحديد نوع القناة (إسلامية، تاريخية، تعليمية، عامة).\n" +
+        "المرحلة الثانية: فحص المحتوى المحظور:\n" +
+        "1. المحتوى الإباحي الصريح.\n" +
+        "2. المحتوى الإيحائي أو المثير حتى لو لم يكن عرياً كاملاً.\n" +
+        "3. مقاطع أو تعليم الرقص.\n" +
+        "4. جلسات التصوير الإغرائية أو إبراز مفاتن الجسد بالملابس الفاضحة.\n\n" +
+        "قواعد مهمة:\n" +
+        "- وجود امرأة عابرة في سياق عام أو إخباري أو تعليمي محتشم ≠ محتوى ممنوع.\n" +
+        "- التركيز يكون على الهدف الأساسي للقناة.\n" +
+        "أجب حصراً بصيغة JSON التالية:\n" +
+        "{\"shouldBan\": boolean, \"reason\": string, \"confidence\": integer, \"details\": string, \"detectedContent\": [string]}";
+}

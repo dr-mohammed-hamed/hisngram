@@ -176,7 +176,7 @@ public class SearchAdapterHelper {
             groupSearchMap.clear();
             hasChanged = true;
         }
-        if (allowUsername) {
+        if (allowUsername && !org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
             if (query.length() > 0) {
                 TLRPC.TL_contacts_search req = new TLRPC.TL_contacts_search();
                 req.q = query;

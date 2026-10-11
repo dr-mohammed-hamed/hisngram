@@ -294,6 +294,10 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
         if (getParentActivity() == null) {
             return;
         }
+        if (uid != null && org.telegram.messenger.puregram.PuregramBridge.isBot(uid)) {
+            org.telegram.messenger.puregram.PuregramBridge.showBotUnblockError(this);
+            return;
+        }
         ItemOptions.makeOptions(this, view)
             .setScrimViewBackground(new ColorDrawable(Theme.getColor(Theme.key_windowBackgroundWhite)))
             .addIf(currentType == TYPE_BLOCKED, 0, LocaleController.getString(R.string.Unblock), () -> getMessagesController().unblockPeer(uid))

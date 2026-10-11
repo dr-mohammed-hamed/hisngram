@@ -1953,6 +1953,10 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
 
     @Override
     public void show() {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            dismiss();
+            return;
+        }
         if (!AndroidUtilities.isSafeToShow(getContext())) return;
         setOpen(true);
         windowView.setAlpha(0f);

@@ -13754,6 +13754,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
+        io.add(R.drawable.msg_settings_old, "إعدادات Puregram", () -> {
+            presentFragment(new org.telegram.messenger.puregram.ui.PuregramSettingsActivity());
+        });
         if (getUserConfig().showCallsTab) {
             io.add(R.drawable.msg_settings_old, getString(R.string.Settings), () -> {
                 presentFragment(new SettingsActivity());

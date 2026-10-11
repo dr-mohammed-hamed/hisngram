@@ -19,3 +19,4 @@ buildSrc/.kotlin/
 .vscode/
 *puregram*.keystore
 *.jks
+*.apk
