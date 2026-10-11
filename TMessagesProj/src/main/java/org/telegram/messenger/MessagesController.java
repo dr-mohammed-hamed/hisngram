@@ -118,6 +118,10 @@ import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.bots.WebViewRequestProps;
 import org.telegram.ui.community.CommunityChatType;
 import org.telegram.ui.community.CommunityUtils;
+import org.telegram.messenger.puregram.cloud.CloudFetchCallback;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
+import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.ui.PuregramScanUIHelper;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -22736,6 +22740,51 @@ public class MessagesController extends BaseController implements NotificationCe
         fragment.showDialog(builder.create());
     }
 
+    /**
+     * Puregram gate dialog (fail-closed, manual-scan-only). No custom colors:
+     * default dialog theme only. Positive button launches the manual AI scan,
+     * negative dismisses. Always invoked on the UI thread.
+     */
+    public static void showPuregramGateDialog(BaseFragment fragment, TLRPC.Chat chat,
+                                             ChannelAccessGate.Verdict verdict) {
+        if (fragment == null || chat == null) {
+            return;
+        }
+        final TLRPC.Chat gateChat = chat;
+        final ChannelAccessGate.Verdict gateVerdict = verdict;
+        final BaseFragment gateFragment = fragment;
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                if (gateFragment.getParentActivity() == null) {
+                    return;
+                }
+                AlertDialog.Builder builder = new AlertDialog.Builder(
+                        gateFragment.getParentActivity(), gateFragment.getResourceProvider());
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
+                    builder.setTitle("🚫 محظورة");
+                    builder.setMessage("هذه القناة تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
+                } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
+                    builder.setTitle("📡 لا اتصال — الحكم السابق منتهي");
+                    builder.setMessage("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا — لا يوجد فحص تلقائي.");
+                } else {
+                    builder.setTitle("🔒 غير مفحوصة");
+                    builder.setMessage("لم يتم التحقق من هذه القناة بعد، ولا يمكن فتحها قبل فحص الذكاء الاصطناعي.\nاضغط «افحص القناة يدوياً» للبدء — لا يوجد فحص تلقائي.");
+                }
+                builder.setPositiveButton("افحص القناة يدوياً", (dialog, which) -> {
+                    try {
+                        PuregramScanUIHelper.startScan(gateFragment, gateChat);
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                });
+                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                gateFragment.showDialog(builder.create());
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
     public boolean checkCanOpenChat(Bundle bundle, BaseFragment fragment) {
         return checkCanOpenChat(bundle, fragment, null);
     }
@@ -22745,6 +22794,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     private final HashSet<Long> sensitiveAgreed = new HashSet<>();
+
+    // Puregram pre-open gate: canonical ids with a pending SYNCING re-present (double-tap dedup).
+    private final ConcurrentHashMap<Long, Boolean> pendingGatePresent = new ConcurrentHashMap<>();
 
     public boolean checkCanOpenChat(Bundle bundle, BaseFragment fragment, MessageObject originalMessage, Browser.Progress progress) {
         if (bundle == null || fragment == null) {
@@ -22775,6 +22827,59 @@ public class MessagesController extends BaseController implements NotificationCe
         if (reason != null) {
             showCantOpenAlert(fragment, reason);
             return false;
+        }
+        // Puregram pre-open gate (channels + groups, fail-closed, manual-scan-only).
+        // Non-scope chats (users / secret) fall through untouched with all
+        // message_id / originalMessage / progress flows preserved below.
+        if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
+            long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+            ChannelAccessGate.Verdict verdict = ChannelAccessGate.decide(canonicalId, chat.username);
+            if (verdict == ChannelAccessGate.Verdict.BLOCKED || verdict == ChannelAccessGate.Verdict.UNKNOWN) {
+                showPuregramGateDialog(fragment, chat, verdict);
+                return false;
+            }
+            if (verdict == ChannelAccessGate.Verdict.SYNCING) {
+                // A scan or live query is already in flight: attach a one-shot re-present
+                // that opens the chat automatically only if the live verdict is ALLOWED.
+                if (pendingGatePresent.putIfAbsent(canonicalId, Boolean.TRUE) != null) {
+                    return false;
+                }
+                final Bundle bundleCopy = new Bundle(bundle);
+                final long gateId = canonicalId;
+                final String gateUsername = chat.username;
+                final TLRPC.Chat gateChat = chat;
+                ChannelAccessGate.queryLive(gateId, gateUsername, new CloudFetchCallback() {
+                    @Override
+                    public void onResult(ChannelStatus status, String liveReason) {
+                        pendingGatePresent.remove(gateId);
+                        if (status == ChannelStatus.ALLOWED) {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try {
+                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                } catch (Exception e) {
+                                    FileLog.e(e);
+                                }
+                            });
+                        } else {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                TLRPC.Chat latest = getChat(bundleCopy.getLong("chat_id", 0));
+                                showPuregramGateDialog(fragment, latest != null ? latest : gateChat,
+                                        status == ChannelStatus.BLOCKED
+                                                ? ChannelAccessGate.Verdict.BLOCKED
+                                                : ChannelAccessGate.Verdict.UNKNOWN);
+                            });
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        // Fail-closed: stay locked, drop the pending flag so a later tap retries.
+                        pendingGatePresent.remove(gateId);
+                    }
+                });
+                return false;
+            }
+            // ALLOWED + fresh: fall through to the normal open paths below.
         }
         if (messageId != 0 && originalMessage != null && chat != null && chat.access_hash == 0) {
             long did = originalMessage.getDialogId();
@@ -22883,6 +22988,16 @@ public class MessagesController extends BaseController implements NotificationCe
         if (reason != null) {
             showCantOpenAlert(fragment, reason);
         } else {
+            // Puregram pre-open gate for profile path (P0-2): profile exposes
+            // about/avatar/members — refuse before ALLOWED like checkCanOpenChat.
+            if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
+                long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decide(canonicalId, chat.username);
+                if (gateVerdict != ChannelAccessGate.Verdict.ALLOWED) {
+                    showPuregramGateDialog(fragment, chat, gateVerdict);
+                    return;
+                }
+            }
             Bundle args = new Bundle();
             if (chat != null) {
                 args.putLong("chat_id", chat.id);

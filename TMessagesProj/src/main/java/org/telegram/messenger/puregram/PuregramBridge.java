@@ -24,18 +24,20 @@ import org.telegram.ui.ActionBar.BaseFragment;
  */
 public final class PuregramBridge {
 
+    /**
+     * Canonical dialog id — now a thin forwarder to {@link org.telegram.messenger.puregram.guard.ChannelAccessGate#toCanonicalId},
+     * the single source of truth for the pre-open gate. Kept for call-site compatibility.
+     */
     public static long toCanonicalDialogId(long id, boolean isChannel) {
-        if (id < 0) {
-            String str = String.valueOf(id);
-            if (str.startsWith("-100")) return id;
-            return isChannel ? (-1000000000000L + id) : id;
-        }
-        return isChannel ? (-1000000000000L - id) : -id;
+        return org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel);
     }
 
     // 1. تصفية الرسائل ومنع محتوى القنوات غير المعتمدة والرسائل المحولة
     public static void filterLoadedMessages(TLRPC.messages_Messages res, long dialogId) {
         if (res == null || res.messages == null || dialogId >= 0) return;
+        // النطاق: قنوات + جروبات (isChannel). المحادثات الأساسية TL_chat ليست في النطاق:
+        // معرّفها -chatId ولا يبدأ بـ -100، ويجب ألا تُمسّ رسائلها أبداً (P0-1).
+        if (dialogId > -1000000000000L) return;
 
         long canonicalId = toCanonicalDialogId(dialogId, true);
         boolean allowed = ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
@@ -64,19 +66,24 @@ public final class PuregramBridge {
 
     // 2. التحقق من أمان تنزيل الوسائط وبث الفيديو المباشر
     public static boolean shouldBlockDownload(Object parentObject) {
-        if (ContentGuardManager.isBypassMode()) return false;
         if (parentObject instanceof MessageObject) {
             MessageObject mo = (MessageObject) parentObject;
             long dialogId = mo.getDialogId();
             if (dialogId < 0) {
+                if (dialogId > -1000000000000L) return false;
                 long canonicalId = toCanonicalDialogId(dialogId, true);
+                // Channel-scoped bypass first (scan of THIS channel), global fallback inside.
+                if (ContentGuardManager.isBypassModeForChannel(canonicalId)) return false;
                 return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
             }
         } else if (parentObject instanceof TLRPC.Chat) {
             TLRPC.Chat chat = (TLRPC.Chat) parentObject;
             long canonicalId = toCanonicalDialogId(chat.id, ChatObject.isChannel(chat));
+            if (ContentGuardManager.isBypassModeForChannel(canonicalId)) return false;
             return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, chat.username);
         }
+        // Channel id not knowable: legacy global fallback only.
+        if (ContentGuardManager.isBypassMode()) return false;
         return false;
     }
 
@@ -113,6 +120,7 @@ public final class PuregramBridge {
     // 5. تصفية الإعلانات الممولة
     public static boolean shouldBlockAds(long dialogId) {
         if (dialogId >= 0) return false;
+        if (dialogId > -1000000000000L) return false;
         long canonicalId = toCanonicalDialogId(dialogId, true);
         return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
     }

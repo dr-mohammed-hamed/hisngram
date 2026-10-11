@@ -1,0 +1,183 @@
+package org.telegram.messenger.puregram.ui;
+
+import android.content.Context;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
+import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.Components.LayoutHelper;
+
+/**
+ * PuregramGateView: fullscreen fail-closed lock overlay for ChatActivity / TopicsFragment.
+ *
+ * Shown when {@link org.telegram.messenger.puregram.guard.ChannelAccessGate#decide}
+ * returns anything other than ALLOWED for an in-scope chat. Manual scan only —
+ * this view never auto-starts an AI scan; the scan button is the only entry point.
+ *
+ * Theme-only colors, RTL-safe (inherits layout direction, centered gravity).
+ */
+public class PuregramGateView extends FrameLayout {
+
+    public interface OnScanClickListener {
+        void onScanClicked(View v);
+    }
+
+    private final TextView titleView;
+    private final TextView subtitleView;
+    private final TextView scanButton;
+    private final TextView hintView;
+    private OnScanClickListener scanListener;
+    private boolean scanning;
+    private ChannelAccessGate.Verdict currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
+    private int titleColorKey = Theme.key_dialogTextBlack;
+
+    public PuregramGateView(Context context) {
+        super(context);
+        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        // Block touches to the chat list underneath while locked.
+        setClickable(true);
+        setFocusable(true);
+
+        LinearLayout container = new LinearLayout(context);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setGravity(Gravity.CENTER);
+        // RTL-safe: centered content, symmetric padding, inherits layout direction.
+        container.setLayoutDirection(View.LAYOUT_DIRECTION_INHERIT);
+        container.setPadding(AndroidUtilities.dp(32), AndroidUtilities.dp(24), AndroidUtilities.dp(32), AndroidUtilities.dp(24));
+        addView(container, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+
+        titleView = new TextView(context);
+        titleView.setGravity(Gravity.CENTER);
+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
+        titleView.setTypeface(AndroidUtilities.bold());
+        titleView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        titleView.setText("🔒 غير مفحوصة");
+        titleView.setContentDescription("🔒 غير مفحوصة");
+        container.addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 8));
+
+        subtitleView = new TextView(context);
+        subtitleView.setGravity(Gravity.CENTER);
+        subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        subtitleView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        subtitleView.setText("لم يتم التحقق من هذه القناة بعد.\nاضغط زر الفحص اليدوي للمتابعة.");
+        subtitleView.setContentDescription("لم يتم التحقق من هذه القناة بعد");
+        container.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 20));
+
+        scanButton = new TextView(context);
+        scanButton.setGravity(Gravity.CENTER);
+        scanButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        scanButton.setTypeface(AndroidUtilities.bold());
+        scanButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
+        scanButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10), Theme.getColor(Theme.key_featuredStickers_addButton)));
+        scanButton.setPadding(AndroidUtilities.dp(28), AndroidUtilities.dp(12), AndroidUtilities.dp(28), AndroidUtilities.dp(12));
+        scanButton.setText("فحص القناة يدويًا");
+        scanButton.setContentDescription("فحص القناة يدويًا — يبدأ فحص الذكاء الاصطناعي يدويًا");
+        scanButton.setOnClickListener(v -> {
+            if (scanning) {
+                return;
+            }
+            if (scanListener != null) {
+                scanListener.onScanClicked(v);
+            }
+        });
+        container.addView(scanButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 12));
+
+        hintView = new TextView(context);
+        hintView.setGravity(Gravity.CENTER);
+        hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        hintView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        hintView.setText("لن يتم تحميل أي رسائل حتى يسمح الفحص.\nزر الرجوع يعمل بشكل طبيعي.");
+        container.addView(hintView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
+    }
+
+    public void setOnScanClickListener(OnScanClickListener listener) {
+        this.scanListener = listener;
+    }
+
+    public void setVerdictText(boolean blocked) {
+        setVerdict(blocked ? ChannelAccessGate.Verdict.BLOCKED : ChannelAccessGate.Verdict.UNKNOWN);
+    }
+
+    /** Decide-based setter: maps ChannelAccessGate.decide() verdicts to the three lock copies. */
+    public void setVerdict(ChannelAccessGate.Verdict verdict) {
+        if (verdict == null) {
+            setUnknown();
+            return;
+        }
+        switch (verdict) {
+            case BLOCKED:
+                setBlocked();
+                break;
+            case SYNCING:
+                // Stale TTL / in-flight live query: keep fail-closed copy, show progress.
+                setOfflineStale();
+                setScanning(true);
+                break;
+            case ALLOWED:
+            case UNKNOWN:
+            default:
+                setUnknown();
+                break;
+        }
+    }
+
+    public void setUnknown() {
+        currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
+        titleColorKey = Theme.key_dialogTextBlack;
+        titleView.setText("🔒 غير مفحوصة");
+        titleView.setContentDescription("🔒 غير مفحوصة");
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setText("لم يتم التحقق من هذه القناة بعد.\nاضغط زر الفحص اليدوي للمتابعة.");
+        subtitleView.setContentDescription("لم يتم التحقق من هذه القناة بعد");
+    }
+
+    public void setBlocked() {
+        currentVerdict = ChannelAccessGate.Verdict.BLOCKED;
+        titleColorKey = Theme.key_text_RedBold;
+        titleView.setText("🚫 محظورة");
+        titleView.setContentDescription("🚫 محظورة");
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setText("هذه القناة تخالف سياسات التطبيق.\nيمكنك إعادة الفحص يدويًا.");
+        subtitleView.setContentDescription("هذه القناة تخالف سياسات التطبيق");
+    }
+
+    public void setOfflineStale() {
+        currentVerdict = ChannelAccessGate.Verdict.SYNCING;
+        titleColorKey = Theme.key_statisticChartLine_golden;
+        titleView.setText("📡 لا اتصال — الحكم السابق منتهي");
+        titleView.setContentDescription("📡 لا اتصال — الحكم السابق منتهي");
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setText("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا.");
+        subtitleView.setContentDescription("تعذر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية");
+    }
+
+    public void setScanning(boolean scanning) {
+        this.scanning = scanning;
+        scanButton.setText(scanning ? "جاري الفحص..." : "فحص القناة يدويًا");
+        scanButton.setAlpha(scanning ? 0.6f : 1f);
+        scanButton.setContentDescription(scanning
+                ? "جاري الفحص... يرجى الانتظار"
+                : "فحص القناة يدويًا — يبدأ فحص الذكاء الاصطناعي يدويًا");
+    }
+
+    public boolean isScanning() {
+        return scanning;
+    }
+
+    /** Refresh colors on theme change; call from parent updateColors if needed. */
+    public void updateColors() {
+        setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        hintView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        scanButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
+        // Simple flat shape only (no shadows/bitmaps) for 60fps.
+        scanButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10), Theme.getColor(Theme.key_featuredStickers_addButton)));
+    }
+}

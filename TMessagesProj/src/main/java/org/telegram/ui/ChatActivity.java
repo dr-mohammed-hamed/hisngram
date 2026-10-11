@@ -394,6 +394,13 @@ public class ChatActivity extends BaseFragment implements
     protected TLRPC.EncryptedChat currentEncryptedChat;
     private boolean userBlocked;
 
+    // Puregram defensive in-fragment lock (fail-closed, manual-scan-only).
+    // Covers direct presentFragment(ChatActivity.of) / deep-link paths that bypass
+    // MessagesController.checkCanOpenChat. Never auto-starts an AI scan.
+    private boolean gateLocked;
+    private long gateCanonicalId;
+    private org.telegram.messenger.puregram.ui.PuregramGateView gateView;
+
     private long chatInviterId;
 
     //private static final LongSparseArray<ArrayList<ChatMessageCell>> chatMessageCellsCache = new LongSparseArray<ArrayList<ChatMessageCell>>();
@@ -2744,7 +2751,20 @@ public class ChatActivity extends BaseFragment implements
                 isSubscriberSuggestions = !ChatObject.canManageMonoForum(currentAccount, currentChat);
             }
             dialog_id = -chatId;
-            if (ChatObject.isChannel(currentChat)) {
+            // Puregram defensive gate: evaluate synchronously right after currentChat
+            // is resolved. If not ALLOWED, enter gateLockedMode and SKIP the
+            // startShortPoll path for this creation (message load paths are skipped
+            // further down via the same flag). Manual scan only — no auto-scan here.
+            if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
+                long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
+                org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, currentChat.username);
+                if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                    gateLocked = true;
+                    gateCanonicalId = canonical;
+                }
+            }
+            if (!gateLocked && ChatObject.isChannel(currentChat)) {
                 if (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat() && !isInScheduleMode()) {
                     waitingForGetDifference = true;
                     getMessagesController().startShortPoll(currentChat, classGuid, false, isGettingDifference -> {
@@ -2863,6 +2883,11 @@ public class ChatActivity extends BaseFragment implements
         }
 
         observersGroup = getNotificationCenter().createObserversGroup(this);
+        // Puregram verdict auto-unlock: global event, filtered by gateCanonicalId in
+        // didReceivedNotification. Registered unconditionally (cheap) so a verdict
+        // flip while the fragment is alive unlocks without polling. Auto-removed
+        // with observersGroup.removeAllObservers() in onFragmentDestroy.
+        observersGroup.addGlobal(NotificationCenter.puregramVerdictChanged);
 
         getNotificationCenter().addPostponeNotificationsCallback(postponeNotificationsWhileLoadingCallback);
         getNotificationCenter().addObserver(this, NotificationCenter.closeChats);
@@ -3085,7 +3110,7 @@ public class ChatActivity extends BaseFragment implements
             } else {
                 initialMessagesSize = (isThreadChat() && !isTopic) ? 20 : 15;
             }
-            if (!waitingForGetDifference) {
+            if (!waitingForGetDifference && !gateLocked) {
                 firstLoadMessages();
             }
         }
@@ -3250,6 +3275,12 @@ public class ChatActivity extends BaseFragment implements
         if (firstMessagesLoaded) {
             return;
         }
+        // Puregram defensive lock: skip all message loads while locked.
+        // Unlock path clears gateLocked BEFORE calling firstLoadMessages(),
+        // so the post-unlock load proceeds normally.
+        if (gateLocked) {
+            return;
+        }
         firstMessagesLoaded = true;
         final Runnable load = () -> {
             waitingForLoad.add(lastLoadIndex);
@@ -3278,6 +3309,90 @@ public class ChatActivity extends BaseFragment implements
             }
         };
         getMessagesController().checkSensitive(this, dialog_id, load, this::finishFragment);
+    }
+
+    // ---- Puregram defensive in-fragment lock (fail-closed, manual-scan-only) ----
+
+    private void onPuregramVerdictChanged(Object... args) {
+        if (!gateLocked || args == null || args.length < 2) {
+            return;
+        }
+        long changedId = 0;
+        boolean allowed = false;
+        try {
+            changedId = (Long) args[0];
+            allowed = (Boolean) args[1];
+        } catch (Exception e) {
+            return;
+        }
+        if (changedId != gateCanonicalId || !allowed) {
+            // Locked view stays up for BLOCKED flips; only ALLOWED unlocks.
+            // Refresh the blocked copy if the view is already showing.
+            if (changedId == gateCanonicalId && gateView != null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (gateView != null) {
+                        gateView.setVerdictText(true);
+                    }
+                });
+            }
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!gateLocked) {
+                return;
+            }
+            gateLocked = false;
+            if (gateView != null) {
+                gateView.setScanning(false);
+                AndroidUtilities.removeFromParent(gateView);
+                gateView = null;
+            }
+            if (currentChat != null) {
+                getMessagesController().startShortPoll(currentChat, classGuid, false);
+            }
+            firstMessagesLoaded = false;
+            firstLoadMessages();
+            if (currentChat != null) {
+                getMessagesController().loadFullChat(currentChat.id, 0, true);
+            }
+        });
+    }
+
+    private void showPuregramGateIfLocked() {
+        if (!gateLocked || contentView == null || getContext() == null) {
+            return;
+        }
+        if (gateView != null && gateView.getParent() != null) {
+            return;
+        }
+        if (gateView == null) {
+            gateView = new org.telegram.messenger.puregram.ui.PuregramGateView(getContext());
+            gateView.setOnScanClickListener(v -> {
+                if (currentChat == null || gateView == null) {
+                    return;
+                }
+                gateView.setScanning(true);
+                org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentChat);
+                // Scan dialog completion posts puregramVerdictChanged on success,
+                // which drives onPuregramVerdictChanged auto-unlock. Reset the
+                // button state on a timeout in case the scan is cancelled.
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (gateView != null && gateLocked) {
+                        gateView.setScanning(false);
+                    }
+                }, 60000);
+            });
+        }
+        boolean blocked = false;
+        if (currentChat != null) {
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username);
+            blocked = verdict == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.BLOCKED;
+        }
+        gateView.setVerdictText(blocked);
+        AndroidUtilities.removeFromParent(gateView);
+        contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
+        gateView.bringToFront();
     }
 
     private void fillInviterId(boolean load) {
@@ -3353,6 +3468,17 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onFragmentDestroy() {
         super.onFragmentDestroy();
+        // Puregram gate teardown: drop the lock overlay; the global verdict
+        // observer is removed with observersGroup below (addGlobal). Extra
+        // direct removal guards double-destroy paths.
+        gateLocked = false;
+        if (gateView != null) {
+            AndroidUtilities.removeFromParent(gateView);
+            gateView = null;
+        }
+        try {
+            NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.puregramVerdictChanged);
+        } catch (Exception ignored) {}
         if (messageMetricsView != null) {
             messageMetricsView.finish();
         }
@@ -8971,6 +9097,10 @@ public class ChatActivity extends BaseFragment implements
         onBottomItemsVisibilityChanged();
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
         Timer.finish(t);
+
+        // Puregram defensive lock: cover direct/deep-link opens that bypassed
+        // checkCanOpenChat. Back button still finishes normally (no interception).
+        showPuregramGateIfLocked();
 
         return fragmentView;
     }
@@ -20500,6 +20630,10 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
+        if (id == NotificationCenter.puregramVerdictChanged) {
+            onPuregramVerdictChanged(args);
+            return;
+        }
         if (id == NotificationCenter.messagesDidLoad) {
             didReceivedNotification_messagesDidLoad(id, account, args);
         } else {
