@@ -118,6 +118,7 @@ import org.telegram.ui.bots.BotWebViewSheet;
 import org.telegram.ui.bots.WebViewRequestProps;
 import org.telegram.ui.community.CommunityChatType;
 import org.telegram.ui.community.CommunityUtils;
+import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
 import org.telegram.messenger.puregram.cloud.CloudFetchCallback;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.model.ChannelStatus;
@@ -22763,6 +22764,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
                     builder.setTitle("🚫 محظورة");
                     builder.setMessage("هذه القناة تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
+                } else if (gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                    builder.setTitle("⚠️ بانتظار مراجعة");
+                    builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\nالقناة مقفلة احترازياً حتى إعادة الفحص — اضغط «افحص القناة يدوياً» للبدء.");
                 } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
                     builder.setTitle("📡 لا اتصال — الحكم السابق منتهي");
                     builder.setMessage("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا — لا يوجد فحص تلقائي.");
@@ -22832,10 +22836,61 @@ public class MessagesController extends BaseController implements NotificationCe
         // Non-scope chats (users / secret) fall through untouched with all
         // message_id / originalMessage / progress flows preserved below.
         if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
-            long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+            long canonicalId;
+            try {
+                canonicalId = ChannelAccessGate.canonicalIdForChat(chat);
+            } catch (Exception e) {
+                canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+            }
             ChannelAccessGate.Verdict verdict = ChannelAccessGate.decide(canonicalId, chat.username);
-            if (verdict == ChannelAccessGate.Verdict.BLOCKED || verdict == ChannelAccessGate.Verdict.UNKNOWN) {
+            if (verdict == ChannelAccessGate.Verdict.BLOCKED || verdict == ChannelAccessGate.Verdict.REVIEW) {
                 showPuregramGateDialog(fragment, chat, verdict);
+                return false;
+            }
+            if (verdict == ChannelAccessGate.Verdict.UNKNOWN) {
+                // Fail-closed live check: TTL-aware coalesced cloud query with the
+                // same pendingGatePresent double-tap dedup as the SYNCING branch.
+                // bundleCopy preserves message_id / originalMessage / progress.
+                if (pendingGatePresent.putIfAbsent(canonicalId, Boolean.TRUE) != null) {
+                    return false;
+                }
+                final Bundle bundleCopy = new Bundle(bundle);
+                final long gateId = canonicalId;
+                final String gateUsername = chat.username;
+                final TLRPC.Chat gateChat = chat;
+                CloudChannelSaver.queryWithTtl(gateId, gateUsername, new CloudFetchCallback() {
+                    @Override
+                    public void onResult(ChannelStatus status, String liveReason) {
+                        pendingGatePresent.remove(gateId);
+                        if (status == ChannelStatus.ALLOWED) {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try {
+                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                } catch (Exception e) {
+                                    FileLog.e(e);
+                                }
+                            });
+                        } else {
+                            final ChannelAccessGate.Verdict liveVerdict =
+                                    status == ChannelStatus.BLOCKED ? ChannelAccessGate.Verdict.BLOCKED
+                                            : status == ChannelStatus.REVIEW ? ChannelAccessGate.Verdict.REVIEW
+                                            : ChannelAccessGate.Verdict.UNKNOWN;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                TLRPC.Chat latest = getChat(bundleCopy.getLong("chat_id", 0));
+                                showPuregramGateDialog(fragment, latest != null ? latest : gateChat, liveVerdict);
+                            });
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        // Fail-closed offline: drop the pending flag so a later tap
+                        // retries, and show the offline SYNCING copy.
+                        pendingGatePresent.remove(gateId);
+                        AndroidUtilities.runOnUIThread(() ->
+                                showPuregramGateDialog(fragment, gateChat, ChannelAccessGate.Verdict.SYNCING));
+                    }
+                });
                 return false;
             }
             if (verdict == ChannelAccessGate.Verdict.SYNCING) {
@@ -22866,6 +22921,8 @@ public class MessagesController extends BaseController implements NotificationCe
                                 showPuregramGateDialog(fragment, latest != null ? latest : gateChat,
                                         status == ChannelStatus.BLOCKED
                                                 ? ChannelAccessGate.Verdict.BLOCKED
+                                                : status == ChannelStatus.REVIEW
+                                                ? ChannelAccessGate.Verdict.REVIEW
                                                 : ChannelAccessGate.Verdict.UNKNOWN);
                             });
                         }
@@ -22879,7 +22936,12 @@ public class MessagesController extends BaseController implements NotificationCe
                 });
                 return false;
             }
-            // ALLOWED + fresh: fall through to the normal open paths below.
+            // ALLOWED + fresh: verify the linked discussion group (cache-only,
+            // no network) before falling through to the normal open paths below.
+            if (isLinkedChatBlocked(chat)) {
+                showPuregramGateDialog(fragment, chat, ChannelAccessGate.Verdict.BLOCKED);
+                return false;
+            }
         }
         if (messageId != 0 && originalMessage != null && chat != null && chat.access_hash == 0) {
             long did = originalMessage.getDialogId();
@@ -22963,6 +23025,52 @@ public class MessagesController extends BaseController implements NotificationCe
         return true;
     }
 
+    /**
+     * Puregram linked-chat check (cache-only, never network): if this channel's
+     * cached {@code ChatFull} carries a non-zero {@code linked_chat_id} whose
+     * gate verdict is anything other than ALLOWED, the open is refused
+     * (fail-closed, reported as BLOCKED). Fully null-guarded; missing cache
+     * (no ChatFull) means no evidence of linked risk, so it passes.
+     */
+    private boolean isLinkedChatBlocked(TLRPC.Chat chat) {
+        try {
+            if (chat == null) {
+                return false;
+            }
+            TLRPC.ChatFull full = getChatFull(chat.id);
+            if (full == null || full.linked_chat_id == 0) {
+                return false;
+            }
+            long linkedId = full.linked_chat_id;
+            TLRPC.Chat linked = null;
+            try {
+                linked = getChat(linkedId);
+            } catch (Exception ignored) {
+            }
+            long linkedCanonical;
+            String linkedUsername = null;
+            try {
+                if (linked != null) {
+                    linkedUsername = linked.username;
+                    linkedCanonical = ChannelAccessGate.canonicalIdForChat(linked);
+                } else {
+                    linkedCanonical = ChannelAccessGate.toCanonicalId(linkedId, true);
+                }
+            } catch (Exception e) {
+                return false;
+            }
+            ChannelAccessGate.Verdict linkedVerdict;
+            try {
+                linkedVerdict = ChannelAccessGate.decide(linkedCanonical, linkedUsername);
+            } catch (Exception e) {
+                return false;
+            }
+            return linkedVerdict != ChannelAccessGate.Verdict.ALLOWED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public void openChatOrProfileWith(TLRPC.User user, TLRPC.Chat chat, BaseFragment fragment, int type, boolean closeLast) {
         if (user == null && chat == null || fragment == null) {
             return;
@@ -22988,13 +23096,77 @@ public class MessagesController extends BaseController implements NotificationCe
         if (reason != null) {
             showCantOpenAlert(fragment, reason);
         } else {
-            // Puregram pre-open gate for profile path (P0-2): profile exposes
+            // Puregram pre-open gate for profile path: profile exposes
             // about/avatar/members — refuse before ALLOWED like checkCanOpenChat.
+            // type==0 (ProfileActivity) stays gated: no profile opens without ALLOWED.
             if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
-                long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
-                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decide(canonicalId, chat.username);
-                if (gateVerdict != ChannelAccessGate.Verdict.ALLOWED) {
+                long gateCanonicalId;
+                try {
+                    gateCanonicalId = ChannelAccessGate.canonicalIdForChat(chat);
+                } catch (Exception e) {
+                    gateCanonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+                }
+                final long profileGateId = gateCanonicalId;
+                final TLRPC.User profileUser = user;
+                final TLRPC.Chat profileChat = chat;
+                final BaseFragment profileFragment = fragment;
+                final int profileType = type;
+                final boolean profileCloseLast = closeLast;
+                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decide(profileGateId, chat.username);
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED || gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
                     showPuregramGateDialog(fragment, chat, gateVerdict);
+                    return;
+                }
+                if (gateVerdict == ChannelAccessGate.Verdict.UNKNOWN || gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
+                    // Fail-closed live check (UNKNOWN) / in-flight attach (SYNCING),
+                    // coalesced with the same pendingGatePresent double-tap dedup
+                    // as checkCanOpenChat. On ALLOWED the open is retried on the
+                    // UI thread (cache is freshly stamped, so no loop).
+                    if (pendingGatePresent.putIfAbsent(profileGateId, Boolean.TRUE) != null) {
+                        return;
+                    }
+                    final String profileUsername = chat.username;
+                    CloudFetchCallback profileCb = new CloudFetchCallback() {
+                        @Override
+                        public void onResult(ChannelStatus status, String liveReason) {
+                            pendingGatePresent.remove(profileGateId);
+                            if (status == ChannelStatus.ALLOWED) {
+                                AndroidUtilities.runOnUIThread(() -> {
+                                    try {
+                                        openChatOrProfileWith(profileUser, profileChat, profileFragment, profileType, profileCloseLast);
+                                    } catch (Exception e) {
+                                        FileLog.e(e);
+                                    }
+                                });
+                            } else {
+                                final ChannelAccessGate.Verdict liveVerdict =
+                                        status == ChannelStatus.BLOCKED ? ChannelAccessGate.Verdict.BLOCKED
+                                                : status == ChannelStatus.REVIEW ? ChannelAccessGate.Verdict.REVIEW
+                                                : ChannelAccessGate.Verdict.UNKNOWN;
+                                AndroidUtilities.runOnUIThread(() ->
+                                        showPuregramGateDialog(profileFragment, profileChat, liveVerdict));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String error) {
+                            // Fail-closed offline: drop the pending flag so a later
+                            // tap retries, and show the offline SYNCING copy.
+                            pendingGatePresent.remove(profileGateId);
+                            AndroidUtilities.runOnUIThread(() ->
+                                    showPuregramGateDialog(profileFragment, profileChat, ChannelAccessGate.Verdict.SYNCING));
+                        }
+                    };
+                    if (gateVerdict == ChannelAccessGate.Verdict.UNKNOWN) {
+                        CloudChannelSaver.queryWithTtl(profileGateId, profileUsername, profileCb);
+                    } else {
+                        ChannelAccessGate.queryLive(profileGateId, profileUsername, profileCb);
+                    }
+                    return;
+                }
+                // ALLOWED + fresh: linked discussion check (cache-only, no network).
+                if (isLinkedChatBlocked(chat)) {
+                    showPuregramGateDialog(fragment, chat, ChannelAccessGate.Verdict.BLOCKED);
                     return;
                 }
             }

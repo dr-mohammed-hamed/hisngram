@@ -104,7 +104,7 @@ public class PuregramGateView extends FrameLayout {
         setVerdict(blocked ? ChannelAccessGate.Verdict.BLOCKED : ChannelAccessGate.Verdict.UNKNOWN);
     }
 
-    /** Decide-based setter: maps ChannelAccessGate.decide() verdicts to the three lock copies. */
+    /** Decide-based setter: maps ChannelAccessGate.decide() verdicts to the lock copies (incl. REVIEW grey-zone). */
     public void setVerdict(ChannelAccessGate.Verdict verdict) {
         if (verdict == null) {
             setUnknown();
@@ -113,6 +113,9 @@ public class PuregramGateView extends FrameLayout {
         switch (verdict) {
             case BLOCKED:
                 setBlocked();
+                break;
+            case REVIEW:
+                setReview();
                 break;
             case SYNCING:
                 // Stale TTL / in-flight live query: keep fail-closed copy, show progress.
@@ -145,6 +148,36 @@ public class PuregramGateView extends FrameLayout {
         titleView.setTextColor(Theme.getColor(titleColorKey));
         subtitleView.setText("هذه القناة تخالف سياسات التطبيق.\nيمكنك إعادة الفحص يدويًا.");
         subtitleView.setContentDescription("هذه القناة تخالف سياسات التطبيق");
+    }
+
+    /**
+     * Grey-zone REVIEW lock: fail-closed like BLOCKED but with the distinct
+     * golden copy so users never mistake it for a clean bill of health.
+     * Theme-only color ({@link Theme#key_statisticChartLine_golden}), RTL-safe.
+     */
+    public void setReview() {
+        currentVerdict = ChannelAccessGate.Verdict.REVIEW;
+        titleColorKey = Theme.key_statisticChartLine_golden;
+        titleView.setText("⚠️ قيد المراجعة");
+        titleView.setContentDescription("⚠️ قيد المراجعة");
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setText("نتيجة الفحص غير حاسمة وهذه القناة مقفلة مؤقتًا.\nأعد الفحص اليدوي لاحقًا لاتخاذ قرار نهائي.");
+        subtitleView.setContentDescription("نتيجة الفحص غير حاسمة والقناة مقفلة مؤقتا");
+    }
+
+    /**
+     * Dead-channel copy: the chat object is a forbidden shell (deleted/kicked),
+     * so no scan can ever succeed — hint the user to leave instead.
+     * Header stays visible per user decision; only the body is locked.
+     */
+    public void setForbidden() {
+        currentVerdict = ChannelAccessGate.Verdict.BLOCKED;
+        titleColorKey = Theme.key_dialogTextBlack;
+        titleView.setText("⚠️ القناة غير متاحة");
+        titleView.setContentDescription("⚠️ القناة غير متاحة");
+        titleView.setTextColor(Theme.getColor(titleColorKey));
+        subtitleView.setText("هذه القناة ميتة أو لم تعد متاحة.\nغادر القناة من صفحة معلومات القناة.");
+        subtitleView.setContentDescription("هذه القناة ميتة أو لم تعد متاحة");
     }
 
     public void setOfflineStale() {

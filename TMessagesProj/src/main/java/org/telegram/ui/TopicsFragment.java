@@ -2799,7 +2799,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     // ---- Puregram defensive in-fragment lock (fail-closed, manual-scan-only) ----
 
     private void onPuregramVerdictChanged(Object... args) {
-        if (!gateLocked || args == null || args.length < 2) {
+        if (args == null || args.length < 2) {
             return;
         }
         long changedId = 0;
@@ -2810,12 +2810,71 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         } catch (Exception e) {
             return;
         }
+        if (!gateLocked) {
+            // Live-eject (mirrors ChatActivity): an ALLOWED-open forum flipped to
+            // non-ALLOWED while on screen. gateCanonicalId is 0 for forums that
+            // opened ALLOWED, so resolve the open forum's canonical id here.
+            // Header stays visible; only topics/loads lock (updateTopicsList is
+            // already gateLocked-guarded).
+            if (allowed || changedId == 0) {
+                return;
+            }
+            long openId = 0;
+            String openUsername = null;
+            boolean inScope = false;
+            try {
+                TLRPC.Chat openChat = getMessagesController().getChat(chatId);
+                if (openChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(openChat)) {
+                    inScope = true;
+                    openId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(openChat.id, ChatObject.isChannel(openChat));
+                    openUsername = openChat.username;
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            if (!inScope || changedId != openId) {
+                return;
+            }
+            try {
+                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername)
+                        == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                    return;
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            final long ejectId = changedId;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (gateLocked) {
+                    return;
+                }
+                try {
+                    TLRPC.Chat nowChat = getMessagesController().getChat(chatId);
+                    if (nowChat == null
+                            || !org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(nowChat)
+                            || org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(nowChat.id, ChatObject.isChannel(nowChat)) != ejectId) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    return;
+                }
+                gateLocked = true;
+                gateCanonicalId = ejectId;
+                showPuregramGateIfLocked();
+            });
+            return;
+        }
         if (changedId != gateCanonicalId || !allowed) {
             if (changedId == gateCanonicalId && gateView != null) {
-                final boolean blocked = !allowed;
                 AndroidUtilities.runOnUIThread(() -> {
                     if (gateView != null) {
-                        gateView.setVerdictText(blocked);
+                        try {
+                            TLRPC.Chat lockedChat = getCurrentChat();
+                            String u = lockedChat != null ? lockedChat.username : null;
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u));
+                        } catch (Exception ignored) {
+                            gateView.setVerdictText(true);
+                        }
                     }
                 });
             }
@@ -2865,14 +2924,15 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 }, 60000);
             });
         }
-        boolean blocked = false;
         TLRPC.Chat chat = getCurrentChat();
         if (chat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username);
-            blocked = verdict == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.BLOCKED;
+            // Verdict-driven copy (REVIEW shows the golden review lock).
+            gateView.setVerdict(verdict);
+        } else {
+            gateView.setVerdictText(false);
         }
-        gateView.setVerdictText(blocked);
         AndroidUtilities.removeFromParent(gateView);
         contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
         gateView.bringToFront();

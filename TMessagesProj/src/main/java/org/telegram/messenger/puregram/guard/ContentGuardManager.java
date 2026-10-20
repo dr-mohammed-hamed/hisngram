@@ -22,6 +22,10 @@ public final class ContentGuardManager {
     private static volatile ContentGuardManager instance;
     private final ConcurrentHashMap<Long, Boolean> accessCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, Boolean> usernameAccessCache = new ConcurrentHashMap<>();
+    /** Grey-zone REVIEW flags per canonical id. REVIEW is fail-closed (blocked) with distinct copy. */
+    private final ConcurrentHashMap<Long, Boolean> reviewFlags = new ConcurrentHashMap<>();
+    /** Grey-zone REVIEW flags per lowercase username (bulk-sync path). */
+    private final ConcurrentHashMap<String, Boolean> reviewUserFlags = new ConcurrentHashMap<>();
     /** RAM verdict timestamps (ms since epoch) per canonical id. Absent/expired => stale => UNKNOWN (fail-closed). */
     private final ConcurrentHashMap<Long, Long> verdictTimestamp = new ConcurrentHashMap<>();
     private final ExecutorService diskExecutor = Executors.newSingleThreadExecutor();
@@ -193,6 +197,11 @@ public final class ContentGuardManager {
             return true;
         }
 
+        // REVIEW is fail-closed: never allowed, same as BLOCKED (distinct copy upstream).
+        if (Boolean.TRUE.equals(reviewFlags.get(chatId))) {
+            return false;
+        }
+
         if (accessCache.containsKey(chatId)) {
             return Boolean.TRUE.equals(accessCache.get(chatId));
         }
@@ -200,11 +209,17 @@ public final class ContentGuardManager {
         // Fallback for missing or extra -100 prefix (Native Telegram channels vs chats)
         if (chatId < 0 && !String.valueOf(chatId).startsWith("-100")) {
             long potentialChannelId = -1000000000000L + chatId;
+            if (Boolean.TRUE.equals(reviewFlags.get(potentialChannelId))) {
+                return false;
+            }
             if (accessCache.containsKey(potentialChannelId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialChannelId));
             }
         } else if (chatId < -1000000000000L) {
             long potentialBasicChatId = chatId + 1000000000000L;
+            if (Boolean.TRUE.equals(reviewFlags.get(potentialBasicChatId))) {
+                return false;
+            }
             if (accessCache.containsKey(potentialBasicChatId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialBasicChatId));
             }
@@ -212,6 +227,9 @@ public final class ContentGuardManager {
 
         if (username != null && !username.isEmpty()) {
             String lower = username.toLowerCase();
+            if (Boolean.TRUE.equals(reviewUserFlags.get(lower))) {
+                return false;
+            }
             if (usernameAccessCache.containsKey(lower)) {
                 return Boolean.TRUE.equals(usernameAccessCache.get(lower));
             }
@@ -222,17 +240,26 @@ public final class ContentGuardManager {
     }
 
     public ChannelStatus getChannelStatus(long chatId, String username) {
+        if (Boolean.TRUE.equals(reviewFlags.get(chatId))) {
+            return ChannelStatus.REVIEW;
+        }
         if (accessCache.containsKey(chatId)) {
             return Boolean.TRUE.equals(accessCache.get(chatId)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
         }
 
         if (chatId < 0 && !String.valueOf(chatId).startsWith("-100")) {
             long potentialChannelId = -1000000000000L + chatId;
+            if (Boolean.TRUE.equals(reviewFlags.get(potentialChannelId))) {
+                return ChannelStatus.REVIEW;
+            }
             if (accessCache.containsKey(potentialChannelId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialChannelId)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
             }
         } else if (chatId < -1000000000000L) {
             long potentialBasicChatId = chatId + 1000000000000L;
+            if (Boolean.TRUE.equals(reviewFlags.get(potentialBasicChatId))) {
+                return ChannelStatus.REVIEW;
+            }
             if (accessCache.containsKey(potentialBasicChatId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialBasicChatId)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
             }
@@ -240,6 +267,9 @@ public final class ContentGuardManager {
 
         if (username != null && !username.isEmpty()) {
             String lower = username.toLowerCase();
+            if (Boolean.TRUE.equals(reviewUserFlags.get(lower))) {
+                return ChannelStatus.REVIEW;
+            }
             if (usernameAccessCache.containsKey(lower)) {
                 return Boolean.TRUE.equals(usernameAccessCache.get(lower)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
             }
@@ -250,11 +280,48 @@ public final class ContentGuardManager {
     public void updateCacheAfterScan(long channelId, String username, boolean allowed) {
         accessCache.put(channelId, allowed);
         verdictTimestamp.put(channelId, System.currentTimeMillis());
+        // Fresh non-review verdict wins over any prior REVIEW flag (cloud-wins).
+        reviewFlags.remove(channelId);
         if (username != null && !username.isEmpty()) {
-            usernameAccessCache.put(username.toLowerCase(), allowed);
+            String lower = username.toLowerCase();
+            usernameAccessCache.put(lower, allowed);
+            reviewUserFlags.remove(lower);
         }
         diskExecutor.execute(this::saveOfflineCache);
         notifyVerdictChanged(channelId, allowed);
+    }
+
+    /**
+     * Scan-cache write with explicit REVIEW routing. When {@code isReview} is true
+     * this delegates to {@link #markReview(long, String)} (fail-closed REVIEW);
+     * otherwise it behaves exactly like {@link #updateCacheAfterScan(long, String, boolean)}.
+     */
+    public void updateCacheAfterScan(long channelId, String username, boolean allowed, boolean isReview) {
+        if (isReview) {
+            markReview(channelId, username);
+            return;
+        }
+        updateCacheAfterScan(channelId, username, allowed);
+    }
+
+    /**
+     * Stamp a grey-zone REVIEW verdict: fail-closed (blocked) with a distinct flag so
+     * {@link #getChannelStatus} returns {@link ChannelStatus#REVIEW} and
+     * {@link #isAccessAllowedBlocking} returns false. Disk write stays on
+     * {@link #diskExecutor} with {@code apply()} (see {@link #saveOfflineCache}).
+     */
+    public void markReview(long canonicalId, String username) {
+        long now = System.currentTimeMillis();
+        reviewFlags.put(canonicalId, true);
+        accessCache.put(canonicalId, false);
+        verdictTimestamp.put(canonicalId, now);
+        if (username != null && !username.isEmpty()) {
+            String lower = username.toLowerCase();
+            reviewUserFlags.put(lower, true);
+            usernameAccessCache.put(lower, false);
+        }
+        diskExecutor.execute(this::saveOfflineCache);
+        notifyVerdictChanged(canonicalId, false);
     }
 
     public void updateBatchCache(Map<Long, Boolean> idRules, Map<String, Boolean> userRules) {
@@ -262,6 +329,13 @@ public final class ContentGuardManager {
         // it carries (and re-stamps them). Failures never reach here, so the cache is kept.
         long now = System.currentTimeMillis();
         if (idRules != null && !idRules.isEmpty()) {
+            // Incoming cloud verdicts supersede stale REVIEW flags; review rows re-arm
+            // their flag via updateBatchReviewCache right after this call (drivers).
+            for (Long id : idRules.keySet()) {
+                if (id != null) {
+                    reviewFlags.remove(id);
+                }
+            }
             accessCache.putAll(idRules);
             for (Long id : idRules.keySet()) {
                 if (id != null) {
@@ -270,6 +344,11 @@ public final class ContentGuardManager {
             }
         }
         if (userRules != null && !userRules.isEmpty()) {
+            for (String u : userRules.keySet()) {
+                if (u != null) {
+                    reviewUserFlags.remove(u.toLowerCase());
+                }
+            }
             usernameAccessCache.putAll(userRules);
         }
         diskExecutor.execute(this::saveOfflineCache);
@@ -279,6 +358,69 @@ public final class ContentGuardManager {
                     notifyVerdictChanged(e.getKey(), e.getValue());
                 }
             }
+        }
+    }
+
+    /**
+     * Bulk REVIEW arm (fail-closed): called by cloud drivers AFTER {@link #updateBatchCache}
+     * for rows whose {@code status=review}. Each id is stored as blocked + review flag +
+     * fresh timestamp so {@link #getChannelStatus} returns REVIEW and the gate stays
+     * fail-closed until a re-scan. Backward-compatible additive overload: the existing
+     * {@link #updateBatchCache(Map, Map)} signature is untouched.
+     */
+    public void updateBatchReviewCache(java.util.Set<Long> reviewIds, java.util.Set<String> reviewUsernames) {
+        long now = System.currentTimeMillis();
+        boolean changed = false;
+        if (reviewIds != null && !reviewIds.isEmpty()) {
+            for (Long id : reviewIds) {
+                if (id == null || id == 0L) continue;
+                reviewFlags.put(id, true);
+                accessCache.put(id, false);
+                verdictTimestamp.put(id, now);
+                changed = true;
+            }
+        }
+        if (reviewUsernames != null && !reviewUsernames.isEmpty()) {
+            for (String u : reviewUsernames) {
+                if (u == null || u.isEmpty()) continue;
+                String lower = u.toLowerCase();
+                reviewUserFlags.put(lower, true);
+                usernameAccessCache.put(lower, false);
+                changed = true;
+            }
+        }
+        if (changed) {
+            diskExecutor.execute(this::saveOfflineCache);
+            if (reviewIds != null) {
+                for (Long id : reviewIds) {
+                    if (id != null && id != 0L) {
+                        notifyVerdictChanged(id, false);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Offline copy helper: "valid until X" date string for the fail-closed offline message.
+     * Returns a yyyy-MM-dd date (verdict stamp + {@link #VERDICT_TTL_MS}) or "غير محدد"
+     * when no stamp exists. Never throws.
+     */
+    public String verdictValidUntilStr(long canonicalId) {
+        try {
+            Long ts = verdictTimestamp.get(canonicalId);
+            if (ts == null) {
+                return "غير محدد";
+            }
+            long validUntil = ts + VERDICT_TTL_MS;
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat(
+                    "yyyy-MM-dd", java.util.Locale.getDefault());
+            return sdf.format(new java.util.Date(validUntil));
+        } catch (Exception e) {
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.e(e);
+            }
+            return "غير محدد";
         }
     }
 
@@ -333,7 +475,27 @@ public final class ContentGuardManager {
                 Object val = entry.getValue();
                 if (val instanceof Boolean) {
                     boolean allowed = (Boolean) val;
-                    if (key.startsWith("id_")) {
+                    if (key.startsWith("rv_user_")) {
+                        try {
+                            String u = key.substring(8).toLowerCase();
+                            if (!u.isEmpty() && (Boolean) val) {
+                                reviewUserFlags.put(u, true);
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (key.startsWith("rv_")) {
+                        try {
+                            long id = Long.parseLong(key.substring(3));
+                            if ((Boolean) val) {
+                                Long ts = tsMap.get(id);
+                                if (ts != null && now - ts <= VERDICT_TTL_MS) {
+                                    reviewFlags.put(id, true);
+                                    // Belt-and-braces: REVIEW implies blocked + fresh stamp.
+                                    accessCache.put(id, false);
+                                    verdictTimestamp.put(id, ts);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (key.startsWith("id_")) {
                         try {
                             long id = Long.parseLong(key.substring(3));
                             // Fail-closed offline: only restore verdicts stamped inside the TTL
@@ -341,7 +503,10 @@ public final class ContentGuardManager {
                             // UNKNOWN so the gate re-queries instead of trusting stale data.
                             Long ts = tsMap.get(id);
                             if (ts != null && now - ts <= VERDICT_TTL_MS) {
-                                accessCache.put(id, allowed);
+                                // Don't clobber a REVIEW restore above (already false + flagged).
+                                if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
+                                    accessCache.put(id, allowed);
+                                }
                                 verdictTimestamp.put(id, ts);
                             }
                         } catch (Exception ignored) {}
@@ -371,12 +536,24 @@ public final class ContentGuardManager {
                         Long id = e.getKey();
                         verdictTimestamp.remove(id, ts);
                         accessCache.remove(id);
+                        if (id != null) {
+                            reviewFlags.remove(id);
+                        }
                     }
                 }
                 // Legacy RAM entries that never got a stamp are stale by definition.
                 for (Long id : accessCache.keySet()) {
                     if (!verdictTimestamp.containsKey(id)) {
                         accessCache.remove(id);
+                        if (id != null) {
+                            reviewFlags.remove(id);
+                        }
+                    }
+                }
+                // REVIEW flags without a stamp are stale by definition (same rule).
+                for (Long id : reviewFlags.keySet()) {
+                    if (id == null || !verdictTimestamp.containsKey(id)) {
+                        reviewFlags.remove(id);
                     }
                 }
             } catch (Exception e) {
@@ -395,9 +572,19 @@ public final class ContentGuardManager {
                     editor.putLong("ts_" + id, ts);
                 }
             }
+            for (Map.Entry<Long, Boolean> entry : reviewFlags.entrySet()) {
+                Long id = entry.getKey();
+                if (id == null || !Boolean.TRUE.equals(entry.getValue())) continue;
+                // Persist REVIEW alongside (prefix rv_); id_/ts_ pair above carries blocked+stamp.
+                editor.putBoolean("rv_" + id, true);
+            }
             for (Map.Entry<String, Boolean> entry : usernameAccessCache.entrySet()) {
                 if (entry.getKey() == null || entry.getValue() == null) continue;
                 editor.putBoolean("user_" + entry.getKey(), entry.getValue());
+            }
+            for (Map.Entry<String, Boolean> entry : reviewUserFlags.entrySet()) {
+                if (entry.getKey() == null || !Boolean.TRUE.equals(entry.getValue())) continue;
+                editor.putBoolean("rv_user_" + entry.getKey(), true);
             }
             // Remove disk keys for verdicts evicted above (expired/legacy) so a future
             // loadOfflineCache cannot pick them up again. This prefs file is owned
@@ -405,7 +592,21 @@ public final class ContentGuardManager {
             try {
                 for (String key : prefs.getAll().keySet()) {
                     if (key == null) continue;
-                    if (key.startsWith("id_") || key.startsWith("ts_")) {
+                    if (key.startsWith("rv_user_")) {
+                        try {
+                            String u = key.substring(8).toLowerCase();
+                            if (!reviewUserFlags.containsKey(u)) {
+                                editor.remove(key);
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (key.startsWith("rv_")) {
+                        try {
+                            long id = Long.parseLong(key.substring(3));
+                            if (!reviewFlags.containsKey(id)) {
+                                editor.remove(key);
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (key.startsWith("id_") || key.startsWith("ts_")) {
                         try {
                             long id = Long.parseLong(key.substring(3));
                             if (!accessCache.containsKey(id)) {

@@ -14,6 +14,7 @@ import org.telegram.messenger.puregram.cloud.CloudSaveCallback;
 import org.telegram.messenger.puregram.cloud.ICloudStorageDriver;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
 import org.telegram.tgnet.TLRPC;
@@ -56,8 +57,8 @@ public class FirebaseDriver implements ICloudStorageDriver {
 
         executor.execute(() -> {
             try {
-                long channelId = ChatObject.isChannel(chat) ? (-1000000000000L - chat.id) : -chat.id;
-                String status = result.isBanned() ? "blocked" : "allowed";
+                long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+                String status = result.isBanned() ? "blocked" : (result.isReview() ? "review" : "allowed");
                 String username = chat.username != null ? chat.username : "";
 
                 String baseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
@@ -143,7 +144,14 @@ public class FirebaseDriver implements ICloudStorageDriver {
                         JSONObject obj = new JSONObject(resp);
                         String statusStr = obj.optString("status");
                         String reason = obj.optString("ban_reason");
-                        ChannelStatus st = "allowed".equalsIgnoreCase(statusStr) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
+                        ChannelStatus st;
+                        if ("allowed".equalsIgnoreCase(statusStr)) {
+                            st = ChannelStatus.ALLOWED;
+                        } else if ("review".equalsIgnoreCase(statusStr)) {
+                            st = ChannelStatus.REVIEW;
+                        } else {
+                            st = ChannelStatus.BLOCKED;
+                        }
                         if (callback != null) mainHandler.post(() -> callback.onResult(st, reason));
                         return;
                     }
@@ -194,24 +202,45 @@ public class FirebaseDriver implements ICloudStorageDriver {
                         JSONObject root = new JSONObject(resp);
                         java.util.Map<Long, Boolean> idRules = new java.util.HashMap<>();
                         java.util.Map<String, Boolean> userRules = new java.util.HashMap<>();
+                        java.util.Set<Long> reviewIds = new java.util.HashSet<>();
+                        java.util.Set<String> reviewUsers = new java.util.HashSet<>();
 
                         java.util.Iterator<String> keys = root.keys();
                         int count = 0;
                         while (keys.hasNext()) {
                             String k = keys.next();
-                            JSONObject item = root.optJSONObject(k);
-                            if (item != null) {
-                                count++;
-                                long id = item.optLong("channel_id");
-                                String username = item.optString("username");
-                                String status = item.optString("status");
-                                boolean allowed = "allowed".equalsIgnoreCase(status);
-                                if (id != 0) idRules.put(id, allowed);
-                                if (!TextUtils.isEmpty(username)) userRules.put(username.toLowerCase(), allowed);
+                            try {
+                                JSONObject item = root.optJSONObject(k);
+                                if (item != null) {
+                                    count++;
+                                    long id = item.optLong("channel_id");
+                                    String username = item.optString("username");
+                                    String status = item.optString("status");
+                                    boolean isReview = "review".equalsIgnoreCase(status);
+                                    boolean allowed = "allowed".equalsIgnoreCase(status);
+                                    if (id != 0) {
+                                        idRules.put(id, allowed);
+                                        if (isReview) {
+                                            reviewIds.add(id);
+                                        }
+                                    }
+                                    if (!TextUtils.isEmpty(username)) {
+                                        String lower = username.toLowerCase();
+                                        userRules.put(lower, allowed);
+                                        if (isReview) {
+                                            reviewUsers.add(lower);
+                                        }
+                                    }
+                                }
+                            } catch (Exception ignored) {
+                                // Never crash on missing/malformed columns; skip the row.
                             }
                         }
 
                         org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchCache(idRules, userRules);
+                        if (!reviewIds.isEmpty() || !reviewUsers.isEmpty()) {
+                            org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchReviewCache(reviewIds, reviewUsers);
+                        }
                         final int finalCount = count;
                         if (callback != null) mainHandler.post(() -> callback.onSyncSuccess(finalCount));
                         return;

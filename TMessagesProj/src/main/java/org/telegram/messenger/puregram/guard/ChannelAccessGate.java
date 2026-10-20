@@ -22,6 +22,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * <ul>
  *   <li>ALLOWED — RAM verdict says allowed AND {@link ContentGuardManager#isVerdictFresh} is true: open normally.</li>
  *   <li>BLOCKED — RAM verdict says blocked: refuse immediately, show locked dialog.</li>
+ *   <li>REVIEW — grey-zone verdict (shouldBan with conf &lt; 80): fail-closed like
+ *       BLOCKED but with a distinct dialog copy; never opens until re-scan.</li>
  *   <li>UNKNOWN — no verdict at all: refuse immediately (fail-closed), show locked dialog with manual-scan button.</li>
  *   <li>SYNCING — a scan or live cloud query is already in flight for this id: refuse for now;
  *       caller attaches a one-shot {@link CloudFetchCallback} via {@link #queryLive} which re-presents
@@ -52,7 +54,8 @@ public final class ChannelAccessGate {
         ALLOWED,
         BLOCKED,
         UNKNOWN,
-        SYNCING
+        SYNCING,
+        REVIEW
     }
 
     /** In-flight live queries per canonical id; each entry fans out to all coalesced callbacks. */
@@ -79,6 +82,9 @@ public final class ChannelAccessGate {
 
     /**
      * O(1) RAM-only synchronous decision. Safe to call on the UI thread.
+     * REVIEW is fail-closed like BLOCKED but carries a distinct verdict so
+     * callers can show the grey-zone copy (Subagent3) instead of the
+     * blocked copy.
      */
     public static Verdict decide(long canonicalId, String username) {
         ContentGuardManager mgr = ContentGuardManager.getInstance();
@@ -89,10 +95,83 @@ public final class ChannelAccessGate {
         if (status == ChannelStatus.BLOCKED) {
             return Verdict.BLOCKED;
         }
+        if (status == ChannelStatus.REVIEW) {
+            return Verdict.REVIEW;
+        }
         if (status == ChannelStatus.ALLOWED) {
             return mgr.isVerdictFresh(canonicalId) ? Verdict.ALLOWED : Verdict.SYNCING;
         }
         return Verdict.UNKNOWN;
+    }
+
+    /**
+     * Migrated-chat resolution: a basic {@code TL_chat} upgraded via
+     * {@code migrateChat} carries {@code migrated_to} pointing at the new
+     * supergroup channel. The verdict lives on the NEW id, so prefer it.
+     * Defensive: never throws, never returns null, never performs network I/O.
+     * Reads the migrated target via MessagesController cache where available;
+     * falls back to the raw {@code migrated_to.channel_id} otherwise.
+     */
+    public static TLRPC.Chat resolveEffectiveChat(TLRPC.Chat chat) {
+        if (chat == null) {
+            return null;
+        }
+        try {
+            if (chat.migrated_to != null && chat.migrated_to.channel_id != 0) {
+                long newId = chat.migrated_to.channel_id;
+                try {
+                    int account = org.telegram.messenger.UserConfig.selectedAccount;
+                    org.telegram.messenger.MessagesController mc =
+                            org.telegram.messenger.MessagesController.getInstance(account);
+                    if (mc != null) {
+                        TLRPC.Chat fresh = mc.getChat(newId);
+                        if (fresh != null) {
+                            return fresh;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return chat;
+    }
+
+    /**
+     * Canonical id for a chat object, migration-aware: if the chat carries
+     * {@code migrated_to}, the returned id is the NEW (migrated) channel's
+     * canonical id. Single source of truth for the id formula itself remains
+     * {@link #toCanonicalId(long, boolean)} — this helper only selects WHICH
+     * chat id to canonicalize. Never throws; returns 0 on null input.
+     */
+    public static long canonicalIdForChat(TLRPC.Chat chat) {
+        if (chat == null) {
+            return 0;
+        }
+        try {
+            if (chat.migrated_to != null && chat.migrated_to.channel_id != 0) {
+                long newId = chat.migrated_to.channel_id;
+                try {
+                    int account = org.telegram.messenger.UserConfig.selectedAccount;
+                    org.telegram.messenger.MessagesController mc =
+                            org.telegram.messenger.MessagesController.getInstance(account);
+                    if (mc != null) {
+                        TLRPC.Chat fresh = mc.getChat(newId);
+                        if (fresh != null) {
+                            return toCanonicalId(fresh.id, ChatObject.isChannel(fresh));
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+                return toCanonicalId(newId, true);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            return toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        } catch (Exception ignored) {
+            return 0;
+        }
     }
 
     public static boolean isInFlight(long canonicalId) {
@@ -125,7 +204,11 @@ public final class ChannelAccessGate {
         CloudChannelSaver.queryFromCloud(canonicalId, username, new CloudFetchCallback() {
             @Override
             public void onResult(ChannelStatus status, String reason) {
-                if (status == ChannelStatus.ALLOWED || status == ChannelStatus.BLOCKED) {
+                if (status == ChannelStatus.REVIEW) {
+                    // REVIEW keeps its distinct gold copy: dedicated review storage
+                    // (fail-closed like BLOCKED, see ContentGuardManager.markReview).
+                    ContentGuardManager.getInstance().markReview(canonicalId, username);
+                } else if (status == ChannelStatus.ALLOWED || status == ChannelStatus.BLOCKED) {
                     ContentGuardManager.getInstance().updateCacheAfterScan(
                             canonicalId, username, status == ChannelStatus.ALLOWED);
                 }
