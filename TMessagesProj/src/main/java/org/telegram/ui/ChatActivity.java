@@ -3314,7 +3314,7 @@ public class ChatActivity extends BaseFragment implements
     // ---- Puregram defensive in-fragment lock (fail-closed, manual-scan-only) ----
 
     private void onPuregramVerdictChanged(Object... args) {
-        if (!gateLocked || args == null || args.length < 2) {
+        if (args == null || args.length < 2) {
             return;
         }
         long changedId = 0;
@@ -3325,13 +3325,72 @@ public class ChatActivity extends BaseFragment implements
         } catch (Exception e) {
             return;
         }
+        if (!gateLocked) {
+            // Live-eject: an ALLOWED-open chat flipped to non-ALLOWED while on screen.
+            // gateCanonicalId is 0 for chats that opened ALLOWED, so the open chat's
+            // canonical id is resolved here instead of comparing the stale field.
+            // Basic chats stay out (filter-level scope only, no lock). The header
+            // (title/avatar) intentionally stays visible; only messages/media/
+            // downloads/comments lock. firstLoadMessages is already gateLocked-guarded.
+            if (allowed || changedId == 0) {
+                return;
+            }
+            long openId = 0;
+            String openUsername = null;
+            boolean inScope = false;
+            try {
+                if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
+                    inScope = true;
+                    openId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
+                    openUsername = currentChat.username;
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            if (!inScope || changedId != openId) {
+                return;
+            }
+            try {
+                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername)
+                        == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                    return;
+                }
+            } catch (Exception ignored) {
+                return;
+            }
+            final long ejectId = changedId;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (gateLocked) {
+                    return;
+                }
+                // Re-resolve on the UI thread: skip if the user already navigated away.
+                try {
+                    if (currentChat == null
+                            || !org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)
+                            || org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat)) != ejectId) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    return;
+                }
+                gateLocked = true;
+                gateCanonicalId = ejectId;
+                showPuregramGateIfLocked();
+            });
+            return;
+        }
         if (changedId != gateCanonicalId || !allowed) {
-            // Locked view stays up for BLOCKED flips; only ALLOWED unlocks.
-            // Refresh the blocked copy if the view is already showing.
+            // Locked view stays up for BLOCKED/REVIEW flips; only ALLOWED unlocks.
+            // Refresh the verdict-driven copy if the view is already showing.
             if (changedId == gateCanonicalId && gateView != null) {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (gateView != null) {
-                        gateView.setVerdictText(true);
+                        try {
+                            String u = currentChat != null ? currentChat.username : null;
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u));
+                        } catch (Exception ignored) {
+                            gateView.setVerdictText(true);
+                        }
                     }
                 });
             }
@@ -3383,13 +3442,15 @@ public class ChatActivity extends BaseFragment implements
                 }, 60000);
             });
         }
-        boolean blocked = false;
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username);
-            blocked = verdict == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.BLOCKED;
+            // Verdict-driven copy (REVIEW shows the golden review lock, BLOCKED the
+            // red copy); behavior for BLOCKED/UNKNOWN/SYNCING is unchanged.
+            gateView.setVerdict(verdict);
+        } else {
+            gateView.setVerdictText(false);
         }
-        gateView.setVerdictText(blocked);
         AndroidUtilities.removeFromParent(gateView);
         contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
         gateView.bringToFront();

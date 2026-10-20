@@ -194,6 +194,23 @@ public final class PuregramScanUIHelper {
                 fragment.finishFragment();
             });
             builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        } else if (result.isReview()) {
+            // Grey-zone REVIEW: fail-closed like banned, but with the distinct golden
+            // copy so it is never mistaken for the green "safe" branch below.
+            // Theme-only color (key_statisticChartLine_golden); safe/banned untouched.
+            android.text.SpannableString reviewTitle = new android.text.SpannableString("⚠️ القناة قيد المراجعة");
+            try {
+                reviewTitle.setSpan(new android.text.style.ForegroundColorSpan(
+                        Theme.getColor(Theme.key_statisticChartLine_golden)),
+                        0, reviewTitle.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } catch (Exception ignored) {}
+            builder.setTitle(reviewTitle);
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
+                    + "\n\nالحكم غير حاسم — القناة تبقى مقفلة حتى إعادة الفحص.");
+            builder.setPositiveButton("إعادة الفحص", (dialog, which) -> {
+                startScan(fragment, chat);
+            });
+            builder.setNegativeButton("رجوع", null);
         } else {
             builder.setTitle("✅ القناة آمنة ومقبولة");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
@@ -257,20 +274,47 @@ public final class PuregramScanUIHelper {
         long canonicalId = PuregramBridge.toCanonicalDialogId(chat.id, true);
         ChannelStatus status = ContentGuardManager.getInstance().getChannelStatus(canonicalId, chat.username);
 
-        if (status != ChannelStatus.ALLOWED) {
+        // Linked-discussion check: a clean channel whose linked discussion group is
+        // explicitly BLOCKED/REVIEW still gets the red banner (comments flow there).
+        // Defensive: never throws, never performs network I/O (RAM caches only).
+        boolean linkedLocked = false;
+        try {
+            MessagesController mc = MessagesController.getInstance(fragment.getCurrentAccount());
+            if (mc != null) {
+                TLRPC.ChatFull full = mc.getChatFull(chat.id);
+                if (full != null && full.linked_chat_id != 0) {
+                    TLRPC.Chat linked = mc.getChat(full.linked_chat_id);
+                    long linkedCanonical;
+                    String linkedUsername = null;
+                    if (linked != null) {
+                        linkedCanonical = PuregramBridge.toCanonicalDialogId(linked.id, org.telegram.messenger.ChatObject.isChannel(linked));
+                        linkedUsername = linked.username;
+                    } else {
+                        linkedCanonical = PuregramBridge.toCanonicalDialogId(full.linked_chat_id, true);
+                    }
+                    ChannelStatus linkedStatus = ContentGuardManager.getInstance().getChannelStatus(linkedCanonical, linkedUsername);
+                    linkedLocked = linkedStatus == ChannelStatus.BLOCKED || linkedStatus == ChannelStatus.REVIEW;
+                }
+            }
+        } catch (Exception ignored) {}
+
+        if (status != ChannelStatus.ALLOWED || linkedLocked) {
             Context context = fragment.getParentActivity();
             LinearLayout alertLayout = new LinearLayout(context);
             alertLayout.setOrientation(LinearLayout.VERTICAL);
             alertLayout.setPadding(AndroidUtilities.dp(10), AndroidUtilities.dp(8), AndroidUtilities.dp(10), AndroidUtilities.dp(8));
-            alertLayout.setBackgroundColor(Theme.getColor(status == ChannelStatus.BLOCKED ? Theme.key_text_RedBold : Theme.key_statisticChartLine_golden));
+            boolean red = status == ChannelStatus.BLOCKED || linkedLocked;
+            alertLayout.setBackgroundColor(Theme.getColor(red ? Theme.key_text_RedBold : Theme.key_statisticChartLine_golden));
 
             TextView alertText = new TextView(context);
-            alertText.setTextColor(0xFFFFFFFF);
+            alertText.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
             alertText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
             alertText.setTypeface(AndroidUtilities.bold());
             alertText.setGravity(Gravity.CENTER);
 
-            if (status == ChannelStatus.BLOCKED) {
+            if (linkedLocked && status == ChannelStatus.ALLOWED) {
+                alertText.setText("🚫 جروب النقاش المرتبط محظور.\nاضغط للفحص");
+            } else if (status == ChannelStatus.BLOCKED) {
                 alertText.setText("🚫 التعليقات في هذه القناة محظورة.\nاضغط للفحص");
             } else {
                 alertText.setText("⚠️ لم يتم فحص التعليقات.\nاضغط للفحص مرة اخرى");

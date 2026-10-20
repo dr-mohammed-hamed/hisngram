@@ -15,6 +15,7 @@ import org.telegram.messenger.puregram.cloud.CloudSaveCallback;
 import org.telegram.messenger.puregram.cloud.ICloudStorageDriver;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
 import org.telegram.tgnet.TLRPC;
@@ -59,8 +60,8 @@ public class SupabaseDriver implements ICloudStorageDriver {
 
         executor.execute(() -> {
             try {
-                long channelId = ChatObject.isChannel(chat) ? (-1000000000000L - chat.id) : -chat.id;
-                String status = result.isBanned() ? "blocked" : "allowed";
+                long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+                String status = result.isBanned() ? "blocked" : (result.isReview() ? "review" : "allowed");
                 String username = chat.username != null ? chat.username : "";
 
                 String supabaseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
@@ -85,6 +86,7 @@ public class SupabaseDriver implements ICloudStorageDriver {
                 payload.put("confidence_score", result.confidence);
                 payload.put("evidence_summary", result.details);
                 payload.put("reviewed_by", result.provider != null ? result.provider : "AI");
+                payload.put("updated_at", System.currentTimeMillis());
 
                 byte[] postData = payload.toString().getBytes(StandardCharsets.UTF_8);
                 try (OutputStream os = conn.getOutputStream()) {
@@ -142,7 +144,14 @@ public class SupabaseDriver implements ICloudStorageDriver {
                         JSONObject obj = array.getJSONObject(0);
                         String statusStr = obj.optString("status");
                         String reason = obj.optString("ban_reason");
-                        ChannelStatus st = "allowed".equalsIgnoreCase(statusStr) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
+                        ChannelStatus st;
+                        if ("allowed".equalsIgnoreCase(statusStr)) {
+                            st = ChannelStatus.ALLOWED;
+                        } else if ("review".equalsIgnoreCase(statusStr)) {
+                            st = ChannelStatus.REVIEW;
+                        } else {
+                            st = ChannelStatus.BLOCKED;
+                        }
                         if (callback != null) mainHandler.post(() -> callback.onResult(st, reason));
                         return;
                     }
@@ -189,23 +198,41 @@ public class SupabaseDriver implements ICloudStorageDriver {
                     JSONArray array = new JSONArray(sb.toString());
                     java.util.Map<Long, Boolean> idRules = new java.util.HashMap<>();
                     java.util.Map<String, Boolean> userRules = new java.util.HashMap<>();
+                    java.util.Set<Long> reviewIds = new java.util.HashSet<>();
+                    java.util.Set<String> reviewUsers = new java.util.HashSet<>();
 
                     for (int i = 0; i < array.length(); i++) {
-                        JSONObject obj = array.getJSONObject(i);
-                        long id = obj.optLong("channel_id");
-                        String username = obj.optString("username");
-                        String statusStr = obj.optString("status");
-                        boolean allowed = "allowed".equalsIgnoreCase(statusStr);
+                        try {
+                            JSONObject obj = array.getJSONObject(i);
+                            if (obj == null) continue;
+                            long id = obj.optLong("channel_id");
+                            String username = obj.optString("username");
+                            String statusStr = obj.optString("status");
+                            boolean isReview = "review".equalsIgnoreCase(statusStr);
+                            boolean allowed = "allowed".equalsIgnoreCase(statusStr);
 
-                        if (id != 0) {
-                            idRules.put(id, allowed);
-                        }
-                        if (!TextUtils.isEmpty(username)) {
-                            userRules.put(username.toLowerCase(), allowed);
+                            if (id != 0) {
+                                idRules.put(id, allowed);
+                                if (isReview) {
+                                    reviewIds.add(id);
+                                }
+                            }
+                            if (!TextUtils.isEmpty(username)) {
+                                String lower = username.toLowerCase();
+                                userRules.put(lower, allowed);
+                                if (isReview) {
+                                    reviewUsers.add(lower);
+                                }
+                            }
+                        } catch (Exception ignored) {
+                            // Never crash on missing/malformed columns; skip the row (fail-closed: keep old verdict).
                         }
                     }
 
                     org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchCache(idRules, userRules);
+                    if (!reviewIds.isEmpty() || !reviewUsers.isEmpty()) {
+                        org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchReviewCache(reviewIds, reviewUsers);
+                    }
 
                     final int totalRules = array.length();
                     if (callback != null) {

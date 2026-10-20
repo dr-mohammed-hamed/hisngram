@@ -32,6 +32,10 @@ public class ChannelScanResult {
         return !hasError && !shouldBan;
     }
 
+    public boolean isReview() {
+        return !hasError && shouldBan && confidence < 80;
+    }
+
     public boolean hasError() {
         return hasError;
     }

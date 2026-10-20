@@ -6,6 +6,7 @@ import org.telegram.messenger.puregram.cloud.drivers.GenericHttpDriver;
 import org.telegram.messenger.puregram.cloud.drivers.SupabaseDriver;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.tgnet.TLRPC;
@@ -45,12 +46,16 @@ public class CloudChannelSaver {
         }
 
         // Update local RAM cache immediately so user isn't blocked if allowed.
-        // Grey-zone rule (unified threshold): any shouldBan=true caches as BLOCKED even when
-        // confidence < 80 (review-needed). isBanned() (shouldBan && conf>=80) stays for UI badges;
-        // the cache decision here is the strict one: allowed = !hasError && !shouldBan.
-        long channelId = ChatObject.isChannel(chat) ? (-1000000000000L - chat.id) : -chat.id;
-        boolean allowed = !result.hasError && !result.shouldBan;
-        ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
+        // Grey-zone rule (unified threshold): REVIEW (shouldBan + conf<80) is cached via
+        // markReview (fail-closed REVIEW, not plain BLOCKED); isBanned() (shouldBan && conf>=80)
+        // stays for UI badges; the cache decision here is the strict one: allowed = !hasError && !shouldBan.
+        long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        if (result.isReview()) {
+            ContentGuardManager.getInstance().markReview(channelId, chat.username);
+        } else {
+            boolean allowed = !result.hasError && !result.shouldBan;
+            ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
+        }
 
         ICloudStorageDriver driver = getActiveDriver();
         if (driver != null && driver.isConfigured()) {

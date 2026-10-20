@@ -49,6 +49,14 @@ public final class AIChannelFetcher {
             return;
         }
 
+        // Dead-channel fast path: a forbidden shell (deleted/kicked/out-of-scope)
+        // can never serve getHistory — fail with a leave hint instead of a
+        // pointless network round-trip. Covers all layer subclasses via instanceof.
+        if (chat instanceof TLRPC.TL_channelForbidden || chat instanceof TLRPC.TL_chatForbidden) {
+            callback.onError("هذه القناة ميتة أو غير متاحة ولا يمكن فحصها. غادر القناة من صفحة معلومات القناة.");
+            return;
+        }
+
         long chatId = chat.id;
         long accessHash = 0;
         if (chat instanceof TLRPC.TL_channel) {
@@ -128,7 +136,15 @@ public final class AIChannelFetcher {
                     // Extract text
                     if (data.textMessages.size() < MAX_TEXT_MESSAGES) {
                         if (msg.message != null && !msg.message.trim().isEmpty()) {
-                            data.textMessages.add(msg.message.trim());
+                            String text = msg.message.trim();
+                            // Defensive forum-topic tag: keeps per-topic context for the
+                            // analyzer without ever throwing on schema differences.
+                            try {
+                                if (msg.reply_to != null && msg.reply_to.reply_to_top_id != 0) {
+                                    text = "[موضوع " + msg.reply_to.reply_to_top_id + "] " + text;
+                                }
+                            } catch (Exception ignored) {}
+                            data.textMessages.add(text);
                         }
                     }
 
