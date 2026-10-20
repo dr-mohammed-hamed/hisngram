@@ -19,9 +19,12 @@ public final class PuregramConstants {
     public static final String PROVIDER_GROQ = "Groq";
     public static final String PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible";
 
+    public static final String CLOUD_CLOUDFLARE = "Cloudflare D1";
     public static final String CLOUD_SUPABASE = "Supabase";
     public static final String CLOUD_FIREBASE = "Firebase";
     public static final String CLOUD_CUSTOM_HTTP = "Custom-HTTP";
+
+    public static final String DEFAULT_CLOUDFLARE_URL = "https://puregram-guard-api.workers.dev";
 
     public static final int MENU_SCAN_CHANNEL_ID = 9991;
 

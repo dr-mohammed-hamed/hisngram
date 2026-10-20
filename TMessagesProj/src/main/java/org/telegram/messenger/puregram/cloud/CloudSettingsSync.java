@@ -9,6 +9,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.puregram.config.PuregramConfig;
+import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.RequestDelegate;
 import org.telegram.tgnet.TLObject;
@@ -56,9 +57,27 @@ public final class CloudSettingsSync {
                                         if (json.has("ai_base_url")) cfg.setAIBaseUrl(json.getString("ai_base_url"));
                                         if (json.has("ai_model")) cfg.setAIModelName(json.getString("ai_model"));
 
-                                        if (json.has("cloud_provider")) cfg.setCloudProvider(json.getString("cloud_provider"));
-                                        if (json.has("cloud_url")) cfg.setCloudUrl(json.getString("cloud_url"));
-                                        if (json.has("cloud_key")) cfg.setCloudKey(json.getString("cloud_key"));
+                                        String cloudUrl = json.optString("cloud_url", null);
+                                        String cloudKey = json.optString("cloud_key", null);
+                                        if (json.has("cloud_provider")) {
+                                            String prov = json.getString("cloud_provider");
+                                            if (PuregramConstants.CLOUD_SUPABASE.equalsIgnoreCase(prov)) {
+                                                if (!TextUtils.isEmpty(cloudUrl)) cfg.setSupabaseUrl(cloudUrl);
+                                                if (!TextUtils.isEmpty(cloudKey)) cfg.setSupabaseKey(cloudKey);
+                                            } else {
+                                                cfg.setCloudProvider(prov);
+                                                if (!TextUtils.isEmpty(cloudUrl)) cfg.setCloudUrl(cloudUrl);
+                                                if (!TextUtils.isEmpty(cloudKey)) cfg.setCloudKey(cloudKey);
+                                            }
+                                        } else if (!TextUtils.isEmpty(cloudUrl)) {
+                                            if (cloudUrl.contains("supabase.co")) {
+                                                cfg.setSupabaseUrl(cloudUrl);
+                                                if (!TextUtils.isEmpty(cloudKey)) cfg.setSupabaseKey(cloudKey);
+                                            } else {
+                                                cfg.setCloudUrl(cloudUrl);
+                                                if (!TextUtils.isEmpty(cloudKey)) cfg.setCloudKey(cloudKey);
+                                            }
+                                        }
 
                                         found = true;
                                         break;

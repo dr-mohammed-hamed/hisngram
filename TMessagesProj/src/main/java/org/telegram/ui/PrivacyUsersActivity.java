@@ -25,6 +25,8 @@ import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.puregram.PuregramBridge;
+import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -65,6 +67,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
 
     private boolean isGroup;
     private ArrayList<Long> uidArray;
+    private final ArrayList<Long> blockedUsersList = new ArrayList<>();
     private boolean isAlwaysShare;
     public int rulesType;
 
@@ -228,13 +231,20 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                     presentFragment(fragment);
                 }
             } else if (position >= usersStartRow && position < usersEndRow) {
+                int index = position - usersStartRow;
                 if (currentType == TYPE_BLOCKED) {
+                    if (index < 0 || index >= blockedUsersList.size()) {
+                        return;
+                    }
                     Bundle args = new Bundle();
-                    args.putLong("user_id", getMessagesController().blockePeers.keyAt(position - usersStartRow));
+                    args.putLong("user_id", blockedUsersList.get(index));
                     presentFragment(new ProfileActivity(args));
                 } else {
+                    if (index < 0 || index >= uidArray.size()) {
+                        return;
+                    }
                     Bundle args = new Bundle();
-                    long uid = uidArray.get(position - usersStartRow);
+                    long uid = uidArray.get(index);
                     if (DialogObject.isUserDialog(uid)) {
                         args.putLong("user_id", uid);
                     } else {
@@ -247,12 +257,19 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
 
         listView.setOnItemLongClickListener((view, position) -> {
             if (position >= usersStartRow && position < usersEndRow) {
+                int index = position - usersStartRow;
                 if (currentType == TYPE_BLOCKED) {
-                    showUnblockAlert(getMessagesController().blockePeers.keyAt(position - usersStartRow), view);
+                    if (index >= 0 && index < blockedUsersList.size()) {
+                        showUnblockAlert(blockedUsersList.get(index), view);
+                        return true;
+                    }
                 } else {
-                    showUnblockAlert(uidArray.get(position - usersStartRow), view);
+                    if (index >= 0 && index < uidArray.size()) {
+                        showUnblockAlert(uidArray.get(index), view);
+                        return true;
+                    }
                 }
-                return true;
+                return false;
             }
             return false;
         });
@@ -291,10 +308,10 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     }
 
     private void showUnblockAlert(Long uid, View view) {
-        if (getParentActivity() == null) {
+        if (uid == null || getParentActivity() == null) {
             return;
         }
-        if (uid != null && org.telegram.messenger.puregram.PuregramBridge.isBot(uid)) {
+        if (uid != null && org.telegram.messenger.puregram.PuregramBridge.isBot(currentAccount, uid)) {
             org.telegram.messenger.puregram.PuregramBridge.showBotUnblockError(this);
             return;
         }
@@ -329,7 +346,15 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
 
             int count;
             if (currentType == TYPE_BLOCKED) {
-                count = getMessagesController().blockePeers.size();
+                blockedUsersList.clear();
+                LongSparseIntArray peers = getMessagesController().blockePeers;
+                for (int a = 0; a < peers.size(); a++) {
+                    long uid = peers.keyAt(a);
+                    if (!PuregramBridge.isBot(currentAccount, uid)) {
+                        blockedUsersList.add(uid);
+                    }
+                }
+                count = blockedUsersList.size();
             } else {
                 count = uidArray.size();
             }
@@ -388,7 +413,9 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
     @Override
     public void onResume() {
         super.onResume();
-        if (listViewAdapter != null) {
+        if (currentType == TYPE_BLOCKED) {
+            updateRows();
+        } else if (listViewAdapter != null) {
             listViewAdapter.notifyDataSetChanged();
         }
     }
@@ -453,10 +480,17 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                 case 0:
                     ManageChatUserCell userCell = (ManageChatUserCell) holder.itemView;
                     long uid;
+                    int index = position - usersStartRow;
                     if (currentType == TYPE_BLOCKED) {
-                        uid = getMessagesController().blockePeers.keyAt(position - usersStartRow);
+                        if (index < 0 || index >= blockedUsersList.size()) {
+                            return;
+                        }
+                        uid = blockedUsersList.get(index);
                     } else {
-                        uid = uidArray.get(position - usersStartRow);
+                        if (index < 0 || index >= uidArray.size()) {
+                            return;
+                        }
+                        uid = uidArray.get(index);
                     }
                     userCell.setTag(uid);
                     if (uid > 0) {
@@ -517,7 +551,7 @@ public class PrivacyUsersActivity extends BaseFragment implements NotificationCe
                     HeaderCell headerCell = (HeaderCell) holder.itemView;
                     if (position == usersHeaderRow) {
                         if (currentType == TYPE_BLOCKED) {
-                            headerCell.setText(LocaleController.formatPluralString("BlockedUsersCount", getMessagesController().totalBlockedCount));
+                            headerCell.setText(LocaleController.formatPluralString("BlockedUsersCount", blockedUsersList.size()));
                         } else {
                             headerCell.setText(LocaleController.getString(R.string.PrivacyExceptions));
                         }

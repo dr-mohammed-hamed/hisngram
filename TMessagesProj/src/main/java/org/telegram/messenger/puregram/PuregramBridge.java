@@ -127,9 +127,14 @@ public final class PuregramBridge {
     }
 
     // 3. فحص البوتات
-    public static boolean isBot(long userId) {
-        TLRPC.User user = MessagesController.getInstance(UserConfig.selectedAccount).getUser(userId);
+    public static boolean isBot(int account, long userId) {
+        if (userId <= 0) return false;
+        TLRPC.User user = MessagesController.getInstance(account).getUser(userId);
         return user != null && user.bot;
+    }
+
+    public static boolean isBot(long userId) {
+        return isBot(UserConfig.selectedAccount, userId);
     }
 
     public static void showBotUnblockError(BaseFragment fragment) {

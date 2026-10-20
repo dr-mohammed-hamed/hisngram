@@ -8900,7 +8900,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void unblockPeer(long id, Runnable callback) {
-        if (org.telegram.messenger.puregram.PuregramBridge.isBot(id)) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isBot(currentAccount, id)) {
             return;
         }
         TLRPC.TL_contacts_unblock req = new TLRPC.TL_contacts_unblock();

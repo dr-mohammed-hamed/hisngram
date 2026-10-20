@@ -22,6 +22,9 @@ import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ActionBar.ThemeDescription;
+
+import java.util.ArrayList;
 import org.telegram.ui.Cells.EditTextSettingsCell;
 import org.telegram.ui.Cells.HeaderCell;
 import org.telegram.ui.Cells.ShadowSectionCell;
@@ -189,11 +192,13 @@ public class PuregramSettingsActivity extends BaseFragment {
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("اختر مزود التخزين السحابي");
         final CharSequence[] items = {
-            PuregramConstants.CLOUD_SUPABASE + " (قاعدة بيانات سحابية)",
+            PuregramConstants.CLOUD_CLOUDFLARE + " (خادم Cloudflare Workers + D1 السريع)",
+            PuregramConstants.CLOUD_SUPABASE + " (قاعدة بيانات سحابية - احتياطي)",
             PuregramConstants.CLOUD_FIREBASE + " (Google Firebase REST)",
             PuregramConstants.CLOUD_CUSTOM_HTTP + " (خادم ويب خاص / Custom API)"
         };
         final String[] keys = {
+            PuregramConstants.CLOUD_CLOUDFLARE,
             PuregramConstants.CLOUD_SUPABASE,
             PuregramConstants.CLOUD_FIREBASE,
             PuregramConstants.CLOUD_CUSTOM_HTTP
@@ -201,6 +206,8 @@ public class PuregramSettingsActivity extends BaseFragment {
 
         builder.setItems(items, (dialog, which) -> {
             PuregramConfig.getInstance().setCloudProvider(keys[which]);
+            currentCloudUrl = PuregramConfig.getInstance().getCloudUrl();
+            currentCloudKey = PuregramConfig.getInstance().getCloudKey();
             dialog.dismiss();
             if (listAdapter != null) {
                 listAdapter.notifyDataSetChanged();
@@ -282,47 +289,56 @@ public class PuregramSettingsActivity extends BaseFragment {
                 }
                 case 3: {
                     EditTextSettingsCell cell = (EditTextSettingsCell) holder.itemView;
+                    TextWatcher oldWatcher = (TextWatcher) cell.getTag();
+                    if (oldWatcher != null) {
+                        cell.getTextView().removeTextChangedListener(oldWatcher);
+                    }
+                    TextWatcher newWatcher = null;
                     if (position == aiApiKeyRow) {
                         cell.setText(currentAiKey, true);
                         cell.getTextView().setHint("مفتاح API الخاص بالذكاء الاصطناعي");
-                        cell.getTextView().addTextChangedListener(new TextWatcher() {
+                        newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentAiKey = s.toString(); }
-                        });
+                        };
                     } else if (position == aiBaseUrlRow) {
                         cell.setText(currentAiBaseUrl, true);
                         cell.getTextView().setHint("رابط API مخصص (اختياري لـ Groq/OpenAI)");
-                        cell.getTextView().addTextChangedListener(new TextWatcher() {
+                        newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentAiBaseUrl = s.toString(); }
-                        });
+                        };
                     } else if (position == aiModelRow) {
                         cell.setText(currentAiModel, false);
                         cell.getTextView().setHint("اسم النموذج (مثال: gemini-2.5-flash-lite / llama-3.2-11b)");
-                        cell.getTextView().addTextChangedListener(new TextWatcher() {
+                        newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentAiModel = s.toString(); }
-                        });
+                        };
                     } else if (position == cloudUrlRow) {
                         cell.setText(currentCloudUrl, true);
                         cell.getTextView().setHint("رابط السحابة (Supabase / Firebase URL)");
-                        cell.getTextView().addTextChangedListener(new TextWatcher() {
+                        newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentCloudUrl = s.toString(); }
-                        });
+                        };
                     } else if (position == cloudKeyRow) {
                         cell.setText(currentCloudKey, false);
                         cell.getTextView().setHint("مفتاح السحابة (Anon Key / Auth Secret)");
-                        cell.getTextView().addTextChangedListener(new TextWatcher() {
+                        newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentCloudKey = s.toString(); }
-                        });
+                        };
                     }
+                    if (newWatcher != null) {
+                        cell.getTextView().addTextChangedListener(newWatcher);
+                    }
+                    cell.setTag(newWatcher);
                     break;
                 }
                 case 5: {
@@ -348,5 +364,37 @@ public class PuregramSettingsActivity extends BaseFragment {
             }
             return 5;
         }
+    }
+
+    @Override
+    public ArrayList<ThemeDescription> getThemeDescriptions() {
+        ArrayList<ThemeDescription> themeDescriptions = new ArrayList<>();
+
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_CELLBACKGROUNDCOLOR, new Class[]{HeaderCell.class, TextSettingsCell.class, EditTextSettingsCell.class}, null, null, null, Theme.key_windowBackgroundWhite));
+        themeDescriptions.add(new ThemeDescription(fragmentView, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_windowBackgroundGray));
+
+        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_BACKGROUND, null, null, null, null, Theme.key_actionBarDefault));
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_LISTGLOWCOLOR, null, null, null, null, Theme.key_actionBarDefault));
+        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_ITEMSCOLOR, null, null, null, null, Theme.key_actionBarDefaultIcon));
+        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_TITLECOLOR, null, null, null, null, Theme.key_actionBarDefaultTitle));
+        themeDescriptions.add(new ThemeDescription(actionBar, ThemeDescription.FLAG_AB_SELECTORCOLOR, null, null, null, null, Theme.key_actionBarDefaultSelector));
+
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_SELECTOR, null, null, null, null, Theme.key_listSelector));
+
+        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{View.class}, Theme.dividerPaint, null, null, Theme.key_divider));
+
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_BACKGROUNDFILTER, new Class[]{ShadowSectionCell.class}, null, null, null, Theme.key_windowBackgroundGrayShadow));
+
+        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{HeaderCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlueHeader));
+
+        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlackText));
+        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextSettingsCell.class}, new String[]{"valueTextView"}, null, null, null, Theme.key_windowBackgroundWhiteValueText));
+
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_TEXTCOLOR, new Class[]{EditTextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteBlackText));
+        themeDescriptions.add(new ThemeDescription(listView, ThemeDescription.FLAG_HINTTEXTCOLOR, new Class[]{EditTextSettingsCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteHintText));
+
+        themeDescriptions.add(new ThemeDescription(listView, 0, new Class[]{TextInfoPrivacyCell.class}, new String[]{"textView"}, null, null, null, Theme.key_windowBackgroundWhiteGrayText4));
+
+        return themeDescriptions;
     }
 }

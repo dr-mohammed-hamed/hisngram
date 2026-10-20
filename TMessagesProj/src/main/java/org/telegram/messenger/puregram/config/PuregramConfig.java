@@ -22,9 +22,26 @@ public final class PuregramConfig {
         return instance;
     }
 
+    private static final String KEY_CLOUDFLARE_MIGRATED = "cf_migrated_v1";
+
     private PuregramConfig() {
         Context context = ApplicationLoader.applicationContext;
         prefs = context.getSharedPreferences(PuregramConstants.PREFS_NAME, Context.MODE_PRIVATE);
+        // Automatic one-time migration to Cloudflare D1 for existing installs
+        if (!prefs.getBoolean(KEY_CLOUDFLARE_MIGRATED, false)) {
+            SharedPreferences.Editor editor = prefs.edit()
+                .putString(PuregramConstants.KEY_CLOUD_PROVIDER, PuregramConstants.CLOUD_CLOUDFLARE)
+                .putBoolean(KEY_CLOUDFLARE_MIGRATED, true);
+            String legacyUrl = prefs.getString(PuregramConstants.KEY_CLOUD_URL, null);
+            if (!TextUtils.isEmpty(legacyUrl) && TextUtils.isEmpty(prefs.getString("supabase_url", null))) {
+                editor.putString("supabase_url", legacyUrl);
+            }
+            String legacyKey = prefs.getString(PuregramConstants.KEY_CLOUD_KEY, null);
+            if (!TextUtils.isEmpty(legacyKey) && TextUtils.isEmpty(prefs.getString("supabase_key", null))) {
+                editor.putString("supabase_key", legacyKey);
+            }
+            editor.apply();
+        }
     }
 
     public String getAIProvider() {
@@ -64,34 +81,82 @@ public final class PuregramConfig {
     }
 
     public String getCloudProvider() {
-        return prefs.getString(PuregramConstants.KEY_CLOUD_PROVIDER, PuregramConstants.CLOUD_SUPABASE);
+        return prefs.getString(PuregramConstants.KEY_CLOUD_PROVIDER, PuregramConstants.CLOUD_CLOUDFLARE);
     }
 
     public void setCloudProvider(String provider) {
         prefs.edit().putString(PuregramConstants.KEY_CLOUD_PROVIDER, provider).apply();
     }
 
-    public String getCloudUrl() {
-        String url = prefs.getString(PuregramConstants.KEY_CLOUD_URL, "");
+    public String getCloudflareUrl() {
+        String url = prefs.getString("cloudflare_worker_url", "");
+        if (TextUtils.isEmpty(url)) {
+            return PuregramConstants.DEFAULT_CLOUDFLARE_URL;
+        }
+        return url;
+    }
+
+    public void setCloudflareUrl(String url) {
+        prefs.edit().putString("cloudflare_worker_url", url != null ? url.trim() : "").apply();
+    }
+
+    public String getSupabaseUrl() {
+        String url = prefs.getString("supabase_url", "");
         if (TextUtils.isEmpty(url)) {
             return !TextUtils.isEmpty(BuildVars.SUPABASE_URL) ? BuildVars.SUPABASE_URL : "";
         }
         return url;
     }
 
-    public void setCloudUrl(String url) {
-        prefs.edit().putString(PuregramConstants.KEY_CLOUD_URL, url != null ? url.trim() : "").apply();
+    public void setSupabaseUrl(String url) {
+        prefs.edit().putString("supabase_url", url != null ? url.trim() : "").apply();
     }
 
-    public String getCloudKey() {
-        String key = prefs.getString(PuregramConstants.KEY_CLOUD_KEY, "");
+    public String getSupabaseKey() {
+        String key = prefs.getString("supabase_key", "");
         if (TextUtils.isEmpty(key)) {
             return !TextUtils.isEmpty(BuildVars.SUPABASE_KEY) ? BuildVars.SUPABASE_KEY : "";
         }
         return key;
     }
 
+    public void setSupabaseKey(String key) {
+        prefs.edit().putString("supabase_key", key != null ? key.trim() : "").apply();
+    }
+
+    public String getCloudUrl() {
+        String provider = getCloudProvider();
+        if (PuregramConstants.CLOUD_CLOUDFLARE.equals(provider)) {
+            return getCloudflareUrl();
+        } else if (PuregramConstants.CLOUD_SUPABASE.equals(provider)) {
+            return getSupabaseUrl();
+        }
+        return prefs.getString(PuregramConstants.KEY_CLOUD_URL, "");
+    }
+
+    public void setCloudUrl(String url) {
+        String provider = getCloudProvider();
+        if (PuregramConstants.CLOUD_CLOUDFLARE.equals(provider)) {
+            setCloudflareUrl(url);
+        } else if (PuregramConstants.CLOUD_SUPABASE.equals(provider)) {
+            setSupabaseUrl(url);
+        }
+        prefs.edit().putString(PuregramConstants.KEY_CLOUD_URL, url != null ? url.trim() : "").apply();
+    }
+
+    public String getCloudKey() {
+        String provider = getCloudProvider();
+        if (PuregramConstants.CLOUD_SUPABASE.equals(provider)) {
+            return getSupabaseKey();
+        }
+        return prefs.getString(PuregramConstants.KEY_CLOUD_KEY, "");
+    }
+
     public void setCloudKey(String key) {
+        String provider = getCloudProvider();
+        if (PuregramConstants.CLOUD_SUPABASE.equals(provider)) {
+            setSupabaseKey(key);
+        }
         prefs.edit().putString(PuregramConstants.KEY_CLOUD_KEY, key != null ? key.trim() : "").apply();
     }
 }

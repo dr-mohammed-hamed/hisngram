@@ -20,3 +20,4 @@ buildSrc/.kotlin/
 *puregram*.keystore
 *.jks
 *.apk
+.wrangler/

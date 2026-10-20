@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "puregram-guard-api",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "puregram-channels-db",
+      "database_id": "84bd4635-d3b3-4c71-8c01-bb6087848cc3"
+    }
+  ]
+}

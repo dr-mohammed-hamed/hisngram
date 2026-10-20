@@ -43,7 +43,7 @@ public class SupabaseDriver implements ICloudStorageDriver {
     @Override
     public boolean isConfigured() {
         PuregramConfig cfg = PuregramConfig.getInstance();
-        return !TextUtils.isEmpty(cfg.getCloudUrl()) && !TextUtils.isEmpty(cfg.getCloudKey());
+        return !TextUtils.isEmpty(cfg.getSupabaseUrl()) && !TextUtils.isEmpty(cfg.getSupabaseKey());
     }
 
     @Override
@@ -64,8 +64,8 @@ public class SupabaseDriver implements ICloudStorageDriver {
                 String status = result.isBanned() ? "blocked" : (result.isReview() ? "review" : "allowed");
                 String username = chat.username != null ? chat.username : "";
 
-                String supabaseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
-                String supabaseKey = PuregramConfig.getInstance().getCloudKey();
+                String supabaseUrl = PuregramConfig.getInstance().getSupabaseUrl().replaceAll("/+$", "");
+                String supabaseKey = PuregramConfig.getInstance().getSupabaseKey();
 
                 URL url = new URL(supabaseUrl + "/rest/v1/channels");
                 HttpURLConnection conn = (HttpURLConnection) url.openConnection();
@@ -117,8 +117,8 @@ public class SupabaseDriver implements ICloudStorageDriver {
 
         executor.execute(() -> {
             try {
-                String supabaseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
-                String supabaseKey = PuregramConfig.getInstance().getCloudKey();
+                String supabaseUrl = PuregramConfig.getInstance().getSupabaseUrl().replaceAll("/+$", "");
+                String supabaseKey = PuregramConfig.getInstance().getSupabaseKey();
 
                 String queryUrl = supabaseUrl + "/rest/v1/channels?channel_id=eq." + canonicalId + "&select=status,ban_reason";
                 URL url = new URL(queryUrl);
@@ -173,8 +173,8 @@ public class SupabaseDriver implements ICloudStorageDriver {
 
         executor.execute(() -> {
             try {
-                String supabaseUrl = PuregramConfig.getInstance().getCloudUrl().replaceAll("/+$", "");
-                String supabaseKey = PuregramConfig.getInstance().getCloudKey();
+                String supabaseUrl = PuregramConfig.getInstance().getSupabaseUrl().replaceAll("/+$", "");
+                String supabaseKey = PuregramConfig.getInstance().getSupabaseKey();
 
                 String queryUrl = supabaseUrl + "/rest/v1/channels?select=channel_id,username,status";
                 URL url = new URL(queryUrl);

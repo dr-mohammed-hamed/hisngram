@@ -1,6 +1,7 @@
 package org.telegram.messenger.puregram.cloud;
 
 import org.telegram.messenger.ChatObject;
+import org.telegram.messenger.puregram.cloud.drivers.CloudflareDriver;
 import org.telegram.messenger.puregram.cloud.drivers.FirebaseDriver;
 import org.telegram.messenger.puregram.cloud.drivers.GenericHttpDriver;
 import org.telegram.messenger.puregram.cloud.drivers.SupabaseDriver;
@@ -19,6 +20,7 @@ public class CloudChannelSaver {
     private static final Map<String, ICloudStorageDriver> drivers = new HashMap<>();
 
     static {
+        drivers.put(PuregramConstants.CLOUD_CLOUDFLARE, new CloudflareDriver());
         drivers.put(PuregramConstants.CLOUD_SUPABASE, new SupabaseDriver());
         drivers.put(PuregramConstants.CLOUD_FIREBASE, new FirebaseDriver());
         drivers.put(PuregramConstants.CLOUD_CUSTOM_HTTP, new GenericHttpDriver());
@@ -30,11 +32,15 @@ public class CloudChannelSaver {
         }
     }
 
+    public static ICloudStorageDriver getDriver(String name) {
+        return drivers.get(name);
+    }
+
     public static ICloudStorageDriver getActiveDriver() {
         String active = PuregramConfig.getInstance().getCloudProvider();
         ICloudStorageDriver driver = drivers.get(active);
         if (driver == null) {
-            driver = drivers.get(PuregramConstants.CLOUD_SUPABASE);
+            driver = drivers.get(PuregramConstants.CLOUD_CLOUDFLARE);
         }
         return driver;
     }
