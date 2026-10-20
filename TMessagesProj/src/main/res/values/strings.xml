@@ -5768,6 +5768,8 @@
     <string name="AppIconDefault">Default</string>
     <string name="AppIconVintage">Vintage</string>
     <string name="AppIconAqua">Aqua</string>
+    <string name="AppIconAquaClassic">Aqua Classic</string>
+    <string name="AppIconAquaPure">Aqua Pure</string>
     <string name="AppIconPremium">Premium</string>
     <string name="AppIconTurbo">Turbo</string>
     <string name="AppIconNox">Nox</string>
