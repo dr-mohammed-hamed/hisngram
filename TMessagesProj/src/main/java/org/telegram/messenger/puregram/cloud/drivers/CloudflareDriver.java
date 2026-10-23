@@ -19,6 +19,7 @@ import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
 import java.io.BufferedReader;
@@ -104,6 +105,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 payload.put("reviewed_by", result.provider != null ? result.provider : "AI");
                 payload.put("updated_at", System.currentTimeMillis());
 
+                PuregramLog.d("CLOUD_POST", "Sending POST to Cloudflare Worker (" + url + ") -> channel_id=" + channelId + ", status=" + status + ", confidence=" + result.confidence + ", reason=" + result.reason);
                 byte[] postData = payload.toString().getBytes(StandardCharsets.UTF_8);
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(postData);
@@ -111,8 +113,10 @@ public class CloudflareDriver implements ICloudStorageDriver {
 
                 int code = conn.getResponseCode();
                 if (code >= 200 && code < 300) {
+                    PuregramLog.d("CLOUD_SUCCESS", "Cloudflare D1 Worker response: HTTP " + code + " OK! channel_id=" + channelId + " saved with status=" + status);
                     if (callback != null) mainHandler.post(callback::onSuccess);
                 } else {
+                    PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + channelId + ". Attempting fallback to Supabase...");
                     fallbackAttempted = true;
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
@@ -151,6 +155,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
             try {
                 String baseUrl = getWorkerBaseUrl();
                 URL url = new URL(baseUrl + "/channels/" + canonicalId);
+                PuregramLog.d("CLOUD_QUERY", "Querying Cloudflare D1 for canonicalId=" + canonicalId + " (" + url + ")");
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
                 String key = PuregramConfig.getInstance().getCloudKey();
@@ -181,6 +186,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
                         } else {
                             st = ChannelStatus.BLOCKED;
                         }
+                        PuregramLog.d("CLOUD_QUERY_RESULT", "Cloudflare D1 query result: canonicalId=" + canonicalId + " -> status=" + statusStr + " (mapped: " + st + ")");
                         if (callback != null) mainHandler.post(() -> callback.onResult(st, reason));
                     }
                     return;

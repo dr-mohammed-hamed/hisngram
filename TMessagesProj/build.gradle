@@ -117,11 +117,16 @@ android {
     buildToolsVersion '36.0.0'
     ndkVersion "27.0.12077973"
 
-    sourceSets.main.jniLibs.srcDirs = ['./jni/']
+    boolean usePrebuiltSo = "true".equalsIgnoreCase(String.valueOf(project.findProperty("puregram.usePrebuiltSo")))
 
-    externalNativeBuild {
-        cmake {
-            path 'jni/CMakeLists.txt'
+    if (usePrebuiltSo) {
+        sourceSets.main.jniLibs.srcDirs = ['src/main/jniLibs']
+    } else {
+        sourceSets.main.jniLibs.srcDirs = ['./jni/']
+        externalNativeBuild {
+            cmake {
+                path 'jni/CMakeLists.txt'
+            }
         }
     }
 
@@ -151,11 +156,13 @@ android {
             abiFilters "arm64-v8a"
         }
 
-        externalNativeBuild {
-            cmake {
-                version '3.22.1'
-                arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-21', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_BUILD_PARALLEL_LEVEL=4' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
-                targets 'tmessages.49'
+        if (!usePrebuiltSo) {
+            externalNativeBuild {
+                cmake {
+                    version '3.22.1'
+                    arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-21', '-DCMAKE_BUILD_TYPE=Release', '-DCMAKE_BUILD_PARALLEL_LEVEL=4' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
+                    targets 'tmessages.49'
+                }
             }
         }
 

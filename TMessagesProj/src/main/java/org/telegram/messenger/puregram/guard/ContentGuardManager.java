@@ -11,6 +11,7 @@ import org.telegram.messenger.puregram.cloud.CloudBulkSyncCallback;
 import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.util.PuregramLog;
 
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -287,6 +288,7 @@ public final class ContentGuardManager {
             usernameAccessCache.put(lower, allowed);
             reviewUserFlags.remove(lower);
         }
+        PuregramLog.d("CACHE_UPDATE", "Local RAM cache updated: canonicalId=" + channelId + " (username=" + username + ") -> allowed=" + allowed);
         diskExecutor.execute(this::saveOfflineCache);
         notifyVerdictChanged(channelId, allowed);
     }
@@ -320,6 +322,7 @@ public final class ContentGuardManager {
             reviewUserFlags.put(lower, true);
             usernameAccessCache.put(lower, false);
         }
+        PuregramLog.d("CACHE_UPDATE", "Local RAM cache marked as REVIEW (fail-closed): canonicalId=" + canonicalId + " (username=" + username + ")");
         diskExecutor.execute(this::saveOfflineCache);
         notifyVerdictChanged(canonicalId, false);
     }
@@ -443,6 +446,7 @@ public final class ContentGuardManager {
 
     private void notifyVerdictChanged(long canonicalId, boolean allowed) {
         try {
+            PuregramLog.d("EVENT_BROADCAST", "Broadcasting NotificationCenter.puregramVerdictChanged: canonicalId=" + canonicalId + ", allowed=" + allowed);
             NotificationCenter.getGlobalInstance().postNotificationNameOnUIThread(
                     NotificationCenter.puregramVerdictChanged, canonicalId, allowed);
         } catch (Exception e) {

@@ -147,13 +147,16 @@ public class ThemeCell extends FrameLayout {
                             linesRead++;
                             int len = a - start + 1;
                             String line = new String(bytes, start, len - 1, "UTF-8");
+                            if (line.endsWith("\r")) {
+                                line = line.substring(0, line.length() - 1);
+                            }
                             if (line.startsWith("WPS")) {
                                 break;
                             } else {
                                 if ((idx = line.indexOf('=')) != -1) {
-                                    String key = line.substring(0, idx);
+                                    String key = line.substring(0, idx).trim();
                                     if (key.equals(Theme.key_actionBarDefault)) {
-                                        String param = line.substring(idx + 1);
+                                        String param = line.substring(idx + 1).trim();
                                         int value;
                                         if (param.length() > 0 && param.charAt(0) == '#') {
                                             try {

@@ -10,6 +10,7 @@ import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
+import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.HashMap;
@@ -64,6 +65,7 @@ public class CloudChannelSaver {
         }
 
         ICloudStorageDriver driver = getActiveDriver();
+        PuregramLog.d("CLOUD_SAVE", "Dispatching scan result to cloud driver: " + (driver != null ? driver.getProviderName() : "none") + " (canonicalId=" + channelId + ", isBanned=" + result.isBanned() + ", isReview=" + result.isReview() + ")");
         if (driver != null && driver.isConfigured()) {
             driver.saveScanResult(chat, result, callback);
         } else {

@@ -29,6 +29,7 @@ import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -46,6 +47,7 @@ public final class PuregramScanUIHelper {
         if (ContentGuardManager.getInstance().isScanning(canonicalId)) {
             return;
         }
+        PuregramLog.d("SCAN_START", "Initiating AI channel scan: id=" + chat.id + " (canonicalId=" + canonicalId + ", username=@" + chat.username + ", title=" + chat.title + ")");
         ContentGuardManager.getInstance().registerScanningChannel(canonicalId);
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
@@ -119,6 +121,7 @@ public final class PuregramScanUIHelper {
             @Override
             public void onSuccess(ChannelScanResult result) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
+                PuregramLog.d("AI_VERDICT", "AI verdict received for canonicalId=" + canonicalId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", isReview=" + result.isReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
                 AndroidUtilities.runOnUIThread(() -> {
                     try {
                         timer.cancel();
@@ -132,6 +135,7 @@ public final class PuregramScanUIHelper {
             @Override
             public void onError(String error) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
+                PuregramLog.e("AI_ERROR", "AI scan error for canonicalId=" + canonicalId + ": " + error);
                 AndroidUtilities.runOnUIThread(() -> {
                     try {
                         timer.cancel();

@@ -9,6 +9,7 @@ import org.telegram.messenger.puregram.ai.drivers.OpenAICompatibleDriver;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.model.ChannelScanData;
+import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
 import java.util.HashMap;
@@ -60,6 +61,9 @@ public class AIChannelAnalyzer {
         AIChannelFetcher.fetchChannelData(chat, progressCallback, new AIChannelFetcher.FetchCallback() {
             @Override
             public void onSuccess(ChannelScanData data) {
+                int msgCount = data != null && data.textMessages != null ? data.textMessages.size() : 0;
+                int photoCount = data != null && data.photoBytesList != null ? data.photoBytesList.size() : 0;
+                PuregramLog.d("AI_SAMPLING", "Channel content sampled: " + msgCount + " messages, " + photoCount + " photos. Forwarding to AI driver: " + driver.getProviderName());
                 driver.analyze(data, callback, progressCallback);
             }
 

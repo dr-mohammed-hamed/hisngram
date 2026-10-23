@@ -3325,6 +3325,7 @@ public class ChatActivity extends BaseFragment implements
         } catch (Exception e) {
             return;
         }
+        org.telegram.messenger.puregram.util.PuregramLog.d("UI_REACTION", "ChatActivity received puregramVerdictChanged: canonicalId=" + changedId + ", allowed=" + allowed + ", currentGateLocked=" + gateLocked);
         if (!gateLocked) {
             // Live-eject: an ALLOWED-open chat flipped to non-ALLOWED while on screen.
             // gateCanonicalId is 0 for chats that opened ALLOWED, so the open chat's
@@ -3396,11 +3397,13 @@ public class ChatActivity extends BaseFragment implements
             }
             return;
         }
+        final long unlockId = changedId;
         AndroidUtilities.runOnUIThread(() -> {
             if (!gateLocked) {
                 return;
             }
             gateLocked = false;
+            org.telegram.messenger.puregram.util.PuregramLog.d("UI_REACTION", "ChatActivity UNLOCKING gate view for channel: " + unlockId);
             if (gateView != null) {
                 gateView.setScanning(false);
                 AndroidUtilities.removeFromParent(gateView);

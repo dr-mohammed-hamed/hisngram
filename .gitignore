@@ -6,6 +6,7 @@ obj/
 local.properties
 TMessagesProj/.cxx/
 TMessagesProj/jniLibs/
+TMessagesProj/src/main/jniLibs/
 TMessagesProj/jniRes/
 **/.DS_Store
 TMessagesProj/afat/
@@ -21,3 +22,5 @@ buildSrc/.kotlin/
 *.jks
 *.apk
 .wrangler/
+hs_err_*.log
+replay_*.log
