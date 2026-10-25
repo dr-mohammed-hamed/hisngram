@@ -87,7 +87,26 @@ public final class ChannelAccessGate {
      * blocked copy.
      */
     public static Verdict decide(long canonicalId, String username) {
+        return decide(canonicalId, username, null);
+    }
+
+    /**
+     * O(1) RAM-only synchronous decision with Telegram Native fast-path.
+     * Safe to call on the UI thread.
+     * If the chat exhibits a native violation (scam, fake, adult restriction),
+     * it auto-bans and syncs to cloud if not already blocked, then returns BLOCKED immediately.
+     */
+    public static Verdict decide(long canonicalId, String username, TLRPC.Chat chat) {
         ContentGuardManager mgr = ContentGuardManager.getInstance();
+        if (chat != null && TelegramNativeGuardHelper.isNativeViolation(chat)) {
+            // Deliberately not atomic: a simultaneous second gate call can re-fire the
+            // sync, but the cloud POST is idempotent and the window is sub-millisecond
+            // (saveToCloud flips the cache to BLOCKED synchronously before returning).
+            if (mgr.getChannelStatus(canonicalId, username) != ChannelStatus.BLOCKED) {
+                TelegramNativeGuardHelper.autoBanAndSyncCloud(chat);
+            }
+            return Verdict.BLOCKED;
+        }
         if (mgr.isScanning(canonicalId) || isInFlight(canonicalId)) {
             return Verdict.SYNCING;
         }

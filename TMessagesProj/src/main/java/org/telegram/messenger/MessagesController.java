@@ -22842,7 +22842,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } catch (Exception e) {
                 canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
             }
-            ChannelAccessGate.Verdict verdict = ChannelAccessGate.decide(canonicalId, chat.username);
+            ChannelAccessGate.Verdict verdict = ChannelAccessGate.decide(canonicalId, chat.username, chat);
             if (verdict == ChannelAccessGate.Verdict.BLOCKED || verdict == ChannelAccessGate.Verdict.REVIEW) {
                 showPuregramGateDialog(fragment, chat, verdict);
                 return false;
@@ -23061,7 +23061,7 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             ChannelAccessGate.Verdict linkedVerdict;
             try {
-                linkedVerdict = ChannelAccessGate.decide(linkedCanonical, linkedUsername);
+                linkedVerdict = ChannelAccessGate.decide(linkedCanonical, linkedUsername, linked);
             } catch (Exception e) {
                 return false;
             }
@@ -23112,7 +23112,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 final BaseFragment profileFragment = fragment;
                 final int profileType = type;
                 final boolean profileCloseLast = closeLast;
-                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decide(profileGateId, chat.username);
+                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decide(profileGateId, chat.username, chat);
                 if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED || gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
                     showPuregramGateDialog(fragment, chat, gateVerdict);
                     return;

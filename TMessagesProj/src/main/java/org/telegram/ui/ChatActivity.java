@@ -2758,7 +2758,7 @@ public class ChatActivity extends BaseFragment implements
             if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
                 long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
                 org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
-                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, currentChat.username);
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, currentChat.username, currentChat);
                 if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                     gateLocked = true;
                     gateCanonicalId = canonical;
@@ -3352,7 +3352,7 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             try {
-                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername)
+                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername, currentChat)
                         == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                     return;
                 }
@@ -3388,7 +3388,7 @@ public class ChatActivity extends BaseFragment implements
                     if (gateView != null) {
                         try {
                             String u = currentChat != null ? currentChat.username : null;
-                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u));
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);
                         }
@@ -3447,7 +3447,7 @@ public class ChatActivity extends BaseFragment implements
         }
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
-                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username);
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
             // Verdict-driven copy (REVIEW shows the golden review lock, BLOCKED the
             // red copy); behavior for BLOCKED/UNKNOWN/SYNCING is unchanged.
             gateView.setVerdict(verdict);

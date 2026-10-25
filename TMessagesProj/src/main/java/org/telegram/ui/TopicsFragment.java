@@ -2718,7 +2718,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         if (gateChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(gateChat)) {
             long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(gateChat.id, ChatObject.isChannel(gateChat));
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
-                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, gateChat.username);
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, gateChat.username, gateChat);
             if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                 gateLocked = true;
                 gateCanonicalId = canonical;
@@ -2822,8 +2822,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             long openId = 0;
             String openUsername = null;
             boolean inScope = false;
+            TLRPC.Chat openChat = null;
             try {
-                TLRPC.Chat openChat = getMessagesController().getChat(chatId);
+                openChat = getMessagesController().getChat(chatId);
                 if (openChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(openChat)) {
                     inScope = true;
                     openId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(openChat.id, ChatObject.isChannel(openChat));
@@ -2836,7 +2837,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 return;
             }
             try {
-                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername)
+                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername, openChat)
                         == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                     return;
                 }
@@ -2871,7 +2872,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         try {
                             TLRPC.Chat lockedChat = getCurrentChat();
                             String u = lockedChat != null ? lockedChat.username : null;
-                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u));
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, lockedChat));
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);
                         }
@@ -2927,7 +2928,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
         TLRPC.Chat chat = getCurrentChat();
         if (chat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
-                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username);
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username, chat);
             // Verdict-driven copy (REVIEW shows the golden review lock).
             gateView.setVerdict(verdict);
         } else {

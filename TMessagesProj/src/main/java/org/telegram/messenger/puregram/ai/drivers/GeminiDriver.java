@@ -127,6 +127,22 @@ public class GeminiDriver implements IAIProviderDriver {
                 genConfig.put("response_mime_type", "application/json");
                 root.put("generationConfig", genConfig);
 
+                // 4. Safety Settings (BLOCK_NONE for complete inspection)
+                JSONArray safetySettings = new JSONArray();
+                String[] categories = {
+                    "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+                    "HARM_CATEGORY_HATE_SPEECH",
+                    "HARM_CATEGORY_HARASSMENT",
+                    "HARM_CATEGORY_DANGEROUS_CONTENT"
+                };
+                for (String category : categories) {
+                    JSONObject setting = new JSONObject();
+                    setting.put("category", category);
+                    setting.put("threshold", "BLOCK_NONE");
+                    safetySettings.put(setting);
+                }
+                root.put("safetySettings", safetySettings);
+
                 byte[] postData = root.toString().getBytes(StandardCharsets.UTF_8);
                 try (OutputStream os = conn.getOutputStream()) {
                     os.write(postData);
@@ -157,7 +173,11 @@ public class GeminiDriver implements IAIProviderDriver {
 
                 ChannelScanResult result = parseGeminiResponse(respBuilder.toString());
                 result.provider = getProviderName();
-                mainHandler.post(() -> callback.onSuccess(result));
+                if (result.hasError()) {
+                    mainHandler.post(() -> callback.onError(result.errorMessage));
+                } else {
+                    mainHandler.post(() -> callback.onSuccess(result));
+                }
 
             } catch (Exception e) {
                 if (BuildVars.LOGS_ENABLED) {
@@ -172,19 +192,60 @@ public class GeminiDriver implements IAIProviderDriver {
         ChannelScanResult result = new ChannelScanResult();
         try {
             JSONObject root = new JSONObject(jsonString);
+
+            JSONObject promptFeedback = root.optJSONObject("promptFeedback");
+            if (promptFeedback != null && "SAFETY".equalsIgnoreCase(promptFeedback.optString("blockReason"))) {
+                result.shouldBan = true;
+                result.confidence = 100;
+                result.reason = "حجب أمني مباشر: اكتشفت خوارزميات الذكاء الاصطناعي محتوى غير لائق صريح.";
+                result.details = "Google Gemini Safety Block: Prompt triggered direct safety filters.";
+                result.detectedContent.add("محتوى غير لائق (Safety Block)");
+                return result;
+            }
+
             JSONArray candidates = root.optJSONArray("candidates");
             if (candidates == null || candidates.length() == 0) {
                 return ChannelScanResult.error("لم يتم استلام مرشحين من Gemini.");
             }
 
             JSONObject first = candidates.getJSONObject(0);
+            if ("SAFETY".equalsIgnoreCase(first.optString("finishReason"))) {
+                result.shouldBan = true;
+                result.confidence = 100;
+                result.reason = "حجب أمني مباشر: اكتشفت خوارزميات الذكاء الاصطناعي محتوى غير لائق صريح.";
+                result.details = "Google Gemini Safety Block: تم إيقاف توليد النص لاحتوائه على مواد محظورة.";
+                result.detectedContent.add("محتوى فاضح / إباحي (Safety Block)");
+                return result;
+            }
+
+            // PROHIBITED_CONTENT is Google's hard filter — unlike the four soft
+            // HARM_CATEGORY_* thresholds it cannot be disabled via safetySettings,
+            // so a porn channel can legitimately land here with no content part.
+            if ("PROHIBITED_CONTENT".equalsIgnoreCase(first.optString("finishReason"))) {
+                result.shouldBan = true;
+                result.confidence = 100;
+                result.reason = "حجب صلب من Google: فلتر المحتوى المحظور (PROHIBITED_CONTENT) أوقف التحليل، ما يدل على محتوى مخالف صارخ.";
+                result.details = "Google Gemini hard filter PROHIBITED_CONTENT (not disableable via safetySettings) stopped generation.";
+                result.detectedContent.add("محتوى محظور صارخ (PROHIBITED_CONTENT)");
+                return result;
+            }
+
             JSONObject content = first.optJSONObject("content");
             if (content == null) return ChannelScanResult.error("استجابة Gemini فارغة.");
 
             JSONArray parts = content.optJSONArray("parts");
             if (parts == null || parts.length() == 0) return ChannelScanResult.error("محتوى Gemini فارغ.");
 
-            String text = parts.getJSONObject(0).optString("text", "{}");
+            String text = parts.getJSONObject(0).optString("text", "{}").trim();
+            if (text.startsWith("```json")) {
+                text = text.substring(7);
+            } else if (text.startsWith("```")) {
+                text = text.substring(3);
+            }
+            if (text.endsWith("```")) {
+                text = text.substring(0, text.length() - 3);
+            }
+            text = text.trim();
             JSONObject parsed = new JSONObject(text);
 
             result.shouldBan = parsed.optBoolean("shouldBan", false);

@@ -27,6 +27,7 @@ import org.telegram.messenger.puregram.ai.AIProgressCallback;
 import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
+import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
 import org.telegram.messenger.puregram.util.PuregramLog;
@@ -44,6 +45,34 @@ public final class PuregramScanUIHelper {
         if (activity == null) return;
 
         final long canonicalId = PuregramBridge.toCanonicalDialogId(chat.id, org.telegram.messenger.ChatObject.isChannel(chat));
+        if (TelegramNativeGuardHelper.isNativeViolation(chat)) {
+            PuregramLog.d("SCAN_START", "Channel has Telegram Native Violation: canonicalId=" + canonicalId + ", skipping AI scan.");
+            ChannelScanResult nativeResult = TelegramNativeGuardHelper.buildNativeBanResult(chat);
+            // Native flags are server-side truth: rescanning an already-BLOCKED
+            // channel can never flip the verdict, so skip the redundant cache churn
+            // + cloud POST (each rescan tap was re-writing the same blocked row).
+            if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, chat.username) != ChannelStatus.BLOCKED) {
+                CloudChannelSaver.saveToCloud(chat, nativeResult, null);
+            } else {
+                PuregramLog.d("SCAN_START", "Already BLOCKED — skipping redundant native re-ban cloud write.");
+            }
+            showScanResultDialog(fragment, chat, nativeResult);
+            return;
+        }
+
+        // Curated keyword fast-path (first encounter only): an explicitly-named porn
+        // channel goes straight to fail-closed REVIEW without burning an AI round-trip.
+        // Gated on UNKNOWN so the "إعادة الفحص" button on a REVIEW channel reaches the
+        // real AI scan and can clear a heuristic false-positive.
+        if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, chat.username) == ChannelStatus.UNKNOWN
+                && TelegramNativeGuardHelper.isKeywordSuspicious(chat)) {
+            PuregramLog.d("SCAN_START", "Explicit keyword hit on title/username: canonicalId=" + canonicalId + ", routing to REVIEW without AI scan.");
+            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(chat);
+            CloudChannelSaver.saveToCloud(chat, keywordResult, null);
+            showScanResultDialog(fragment, chat, keywordResult);
+            return;
+        }
+
         if (ContentGuardManager.getInstance().isScanning(canonicalId)) {
             return;
         }
@@ -102,7 +131,12 @@ public final class PuregramScanUIHelper {
         progressDialog.setCancelable(false);
         progressDialog.show();
 
-        CountDownTimer timer = new CountDownTimer(60000, 1000) {
+        AIChannelAnalyzer analyzer = new AIChannelAnalyzer();
+        // Watchdog must cover the whole fallback chain: 3 configured drivers' worst-case
+        // connect+read timeouts (~170s) exceed a fixed 60s, which released isScanning
+        // mid-flight and allowed duplicate scans before the verdict arrived.
+        final int watchdogMs = 60000 * Math.max(1, analyzer.getConfiguredDriverCount());
+        CountDownTimer timer = new CountDownTimer(watchdogMs, 1000) {
             @Override
             public void onTick(long millisUntilFinished) {}
 
@@ -116,12 +150,11 @@ public final class PuregramScanUIHelper {
         };
         timer.start();
 
-        AIChannelAnalyzer analyzer = new AIChannelAnalyzer();
         analyzer.analyzeChannel(chat, new AIAnalysisCallback() {
             @Override
             public void onSuccess(ChannelScanResult result) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
-                PuregramLog.d("AI_VERDICT", "AI verdict received for canonicalId=" + canonicalId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", isReview=" + result.isReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
+                PuregramLog.d("AI_VERDICT", "AI verdict received for canonicalId=" + canonicalId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", failClosedReview=" + result.isFailClosedReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
                 AndroidUtilities.runOnUIThread(() -> {
                     try {
                         timer.cancel();
@@ -144,7 +177,10 @@ public final class PuregramScanUIHelper {
                     AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
                     errorBuilder.setTitle("خطأ في الفحص");
                     errorBuilder.setMessage(error);
-                    errorBuilder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                    errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
+                        startScan(fragment, chat);
+                    });
+                    errorBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                     fragment.showDialog(errorBuilder.create());
                 });
             }
@@ -187,7 +223,10 @@ public final class PuregramScanUIHelper {
         if (result.hasError()) {
             builder.setTitle("⚠️ فشل التحليل");
             builder.setMessage(result.errorMessage);
-            builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+            builder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
+                startScan(fragment, chat);
+            });
+            builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         } else if (result.isBanned()) {
             // UI threshold: isBanned (confidence >= 80, decided upstream in the AI
             // analyzer) stays as the UI gate; no logic change here.
@@ -198,7 +237,7 @@ public final class PuregramScanUIHelper {
                 fragment.finishFragment();
             });
             builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
-        } else if (result.isReview()) {
+        } else if (result.isFailClosedReview()) {
             // Grey-zone REVIEW: fail-closed like banned, but with the distinct golden
             // copy so it is never mistaken for the green "safe" branch below.
             // Theme-only color (key_statisticChartLine_golden); safe/banned untouched.

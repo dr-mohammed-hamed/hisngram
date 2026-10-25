@@ -61,7 +61,7 @@ public class SupabaseDriver implements ICloudStorageDriver {
         executor.execute(() -> {
             try {
                 long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
-                String status = result.isBanned() ? "blocked" : (result.isReview() ? "review" : "allowed");
+                String status = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
                 String username = chat.username != null ? chat.username : "";
 
                 String supabaseUrl = PuregramConfig.getInstance().getSupabaseUrl().replaceAll("/+$", "");

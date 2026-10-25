@@ -162,7 +162,11 @@ public class GroqDriver implements IAIProviderDriver {
 
                 ChannelScanResult result = parseGroqResponse(respBuilder.toString());
                 result.provider = getProviderName();
-                mainHandler.post(() -> callback.onSuccess(result));
+                if (result.hasError()) {
+                    mainHandler.post(() -> callback.onError(result.errorMessage));
+                } else {
+                    mainHandler.post(() -> callback.onSuccess(result));
+                }
 
             } catch (Exception e) {
                 if (BuildVars.LOGS_ENABLED) {
@@ -186,7 +190,16 @@ public class GroqDriver implements IAIProviderDriver {
             JSONObject message = choice.optJSONObject("message");
             if (message == null) return ChannelScanResult.error("استجابة Groq غير صالحة.");
 
-            String content = message.optString("content", "{}");
+            String content = message.optString("content", "{}").trim();
+            if (content.startsWith("```json")) {
+                content = content.substring(7);
+            } else if (content.startsWith("```")) {
+                content = content.substring(3);
+            }
+            if (content.endsWith("```")) {
+                content = content.substring(0, content.length() - 3);
+            }
+            content = content.trim();
             JSONObject parsed = new JSONObject(content);
 
             result.shouldBan = parsed.optBoolean("shouldBan", false);

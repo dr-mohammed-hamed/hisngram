@@ -24,3 +24,9 @@ buildSrc/.kotlin/
 .wrangler/
 hs_err_*.log
 replay_*.log
+
+# graphify knowledge graph (generated, 190MB)
+graphify-out/
+
+# graphify AST cache leaked into the source tree
+TMessagesProj/src/main/java/graphify-out/

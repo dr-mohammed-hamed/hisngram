@@ -1,5 +1,7 @@
 package org.telegram.messenger.puregram.model;
 
+import org.telegram.messenger.puregram.config.PuregramConstants;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -28,12 +30,25 @@ public class ChannelScanResult {
         return !hasError && shouldBan && confidence >= 80;
     }
 
-    public boolean isSafe() {
-        return !hasError && !shouldBan;
-    }
-
     public boolean isReview() {
         return !hasError && shouldBan && confidence < 80;
+    }
+
+    /**
+     * Clean-side gray zone: a "clean" verdict is publishable as verified-clean only
+     * when the model committed to it (confidence &gt;= MIN_CLEAN_CONFIDENCE) with a
+     * non-empty reason. Anything weaker is fail-closed REVIEW — this closes the
+     * 10-24 incident class where failed/unsure scans were cloud-published clean.
+     */
+    public boolean isUnverified() {
+        return !hasError && !shouldBan
+                && (confidence < PuregramConstants.MIN_CLEAN_CONFIDENCE
+                    || reason == null || reason.trim().isEmpty());
+    }
+
+    /** True whenever the cache/cloud classification must be fail-closed REVIEW. */
+    public boolean isFailClosedReview() {
+        return isReview() || isUnverified();
     }
 
     public boolean hasError() {

@@ -148,12 +148,27 @@ public final class AIChannelFetcher {
                         }
                     }
 
-                    // Extract photos
+                    // Extract photos (message photos + video/GIF document thumbnails):
+                    // porn channels are video-heavy, so ignoring TL_messageMediaDocument
+                    // left the AI with zero visual samples on those channels.
                     if (photosToDownload.size() < (MAX_PHOTOS + (logoPhotoSize != null ? 1 : 0))) {
                         if (msg.media instanceof TLRPC.TL_messageMediaPhoto && msg.media.photo != null) {
                             TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(msg.media.photo.sizes, 1280);
                             if (photoSize != null) {
                                 photosToDownload.add(photoSize);
+                            }
+                        } else if (msg.media instanceof TLRPC.TL_messageMediaDocument && msg.media.document != null) {
+                            TLRPC.Document doc = msg.media.document;
+                            String mime = doc.mime_type != null ? doc.mime_type : "";
+                            boolean visual = mime.startsWith("video/") || mime.equals("image/gif");
+                            TLRPC.PhotoSize thumb = doc.thumbs != null
+                                    ? FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 1280)
+                                    : null;
+                            // Location guard: stripped ("s"/"i") or unavailable thumbs
+                            // cannot be downloaded through the attach-path flow.
+                            if (visual && thumb != null && thumb.location != null
+                                    && !(thumb.location instanceof TLRPC.TL_fileLocationUnavailable)) {
+                                photosToDownload.add(thumb);
                             }
                         }
                     }

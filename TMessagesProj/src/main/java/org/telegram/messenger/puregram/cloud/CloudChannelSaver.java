@@ -47,25 +47,31 @@ public class CloudChannelSaver {
     }
 
     public static void saveToCloud(TLRPC.Chat chat, ChannelScanResult result, CloudSaveCallback callback) {
-        if (chat == null || result == null) {
-            if (callback != null) callback.onError("البيانات غير متوفرة.");
+        if (chat == null || result == null || result.hasError()) {
+            if (callback != null) {
+                callback.onError("البيانات غير متوفرة أو نتيجة الفحص تحتوي على خطأ.");
+            }
             return;
         }
 
         // Update local RAM cache immediately so user isn't blocked if allowed.
-        // Grey-zone rule (unified threshold): REVIEW (shouldBan + conf<80) is cached via
-        // markReview (fail-closed REVIEW, not plain BLOCKED); isBanned() (shouldBan && conf>=80)
-        // stays for UI badges; the cache decision here is the strict one: allowed = !hasError && !shouldBan.
+        // Grey-zone rules: (a) REVIEW = shouldBan + conf<80 (isReview); (b) UNVERIFIED
+        // CLEAN = !shouldBan below MIN_CLEAN_CONFIDENCE or with an empty reason — a
+        // failed/unsure scan must never be published as verified-clean (the 10-24 D1
+        // poisoning class), so it is fail-closed REVIEW too. isBanned()
+        // (shouldBan && conf>=80) stays for UI badges; the cache decision here is the
+        // strict one: allowed = !shouldBan.
         long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
-        if (result.isReview()) {
+        if (result.isFailClosedReview()) {
             ContentGuardManager.getInstance().markReview(channelId, chat.username);
         } else {
-            boolean allowed = !result.hasError && !result.shouldBan;
+            boolean allowed = !result.shouldBan;
             ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
         }
 
         ICloudStorageDriver driver = getActiveDriver();
-        PuregramLog.d("CLOUD_SAVE", "Dispatching scan result to cloud driver: " + (driver != null ? driver.getProviderName() : "none") + " (canonicalId=" + channelId + ", isBanned=" + result.isBanned() + ", isReview=" + result.isReview() + ")");
+        String classification = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
+        PuregramLog.d("CLOUD_SAVE", "Dispatching scan result to cloud driver: " + (driver != null ? driver.getProviderName() : "none") + " (canonicalId=" + channelId + ", classification=" + classification + ", confidence=" + result.confidence + "%)");
         if (driver != null && driver.isConfigured()) {
             driver.saveScanResult(chat, result, callback);
         } else {
