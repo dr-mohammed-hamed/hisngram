@@ -36,12 +36,24 @@ public final class AIChannelFetcher {
 
     private static final int FETCH_LIMIT = 80;
     private static final int MAX_TEXT_MESSAGES = 20;
-    private static final int MAX_PHOTOS = 5;
-    private static final int MAX_WAIT_MS = 20000;
-    private static final int CHECK_INTERVAL_MS = 400;
+    private static final int MAX_PHOTOS = 1;
+    private static final int TARGET_IMAGE_SIZE = 512;
+    private static final int MAX_WAIT_MS = 3500;
+    private static final int CHECK_INTERVAL_MS = 200;
 
     private static final ExecutorService executor = Executors.newSingleThreadExecutor();
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private static class MediaDownloadTarget {
+        final ImageLocation imageLocation;
+        final boolean isLogo;
+        File resolvedFile;
+
+        MediaDownloadTarget(ImageLocation imageLocation, boolean isLogo) {
+            this.imageLocation = imageLocation;
+            this.isLogo = isLogo;
+        }
+    }
 
     public static void fetchChannelData(TLRPC.Chat chat, AIProgressCallback progressCallback, FetchCallback callback) {
         if (chat == null) {
@@ -113,30 +125,46 @@ public final class AIChannelFetcher {
             data.channelUsername = chat.username != null ? chat.username : "";
             data.membersCount = chat.participants_count;
 
-            MessagesController messagesController = MessagesController.getInstance(UserConfig.selectedAccount);
+            int currentAccount = UserConfig.selectedAccount;
+            MessagesController messagesController = MessagesController.getInstance(currentAccount);
             TLRPC.ChatFull chatFull = messagesController.getChatFull(chat.id);
             if (chatFull != null && chatFull.about != null) {
                 data.channelDescription = chatFull.about;
             }
 
-            ArrayList<TLRPC.PhotoSize> photosToDownload = new ArrayList<>();
-            TLRPC.PhotoSize logoPhotoSize = null;
-
-            if (chatFull != null && chatFull.chat_photo != null && chatFull.chat_photo.sizes != null) {
-                logoPhotoSize = FileLoader.getClosestPhotoSizeWithSize(chatFull.chat_photo.sizes, 1280);
+            // 1. Channel Logo target (Standard Telegram chat avatar resolution)
+            MediaDownloadTarget logoTarget = null;
+            if (chat != null && chat.photo != null) {
+                ImageLocation logoLoc = ImageLocation.getForUserOrChat(currentAccount, chat, ImageLocation.TYPE_BIG);
+                if (logoLoc == null) {
+                    logoLoc = ImageLocation.getForUserOrChat(currentAccount, chat, ImageLocation.TYPE_SMALL);
+                }
+                if (logoLoc != null) {
+                    logoTarget = new MediaDownloadTarget(logoLoc, true);
+                }
+            } else if (chatFull != null && chatFull.chat_photo != null && chatFull.chat_photo.sizes != null) {
+                TLRPC.PhotoSize logoPhotoSize = FileLoader.getClosestPhotoSizeWithSize(chatFull.chat_photo.sizes, TARGET_IMAGE_SIZE);
                 if (logoPhotoSize != null) {
-                    photosToDownload.add(logoPhotoSize);
+                    ImageLocation logoLoc = ImageLocation.getForPhoto(logoPhotoSize, chatFull.chat_photo);
+                    if (logoLoc != null) {
+                        logoTarget = new MediaDownloadTarget(logoLoc, true);
+                    }
                 }
             }
 
+            // 2. Sample text messages and identify ONLY the single latest photo/media in the channel
+            MediaDownloadTarget latestMediaTarget = null;
             if (res.messages != null) {
                 for (TLRPC.Message msg : res.messages) {
                     if (msg == null) continue;
 
-                    // Extract text
+                    // Extract text up to MAX_TEXT_MESSAGES
                     if (data.textMessages.size() < MAX_TEXT_MESSAGES) {
                         if (msg.message != null && !msg.message.trim().isEmpty()) {
                             String text = msg.message.trim();
+                            if (text.length() > 400) {
+                                text = text.substring(0, 400) + "...";
+                            }
                             // Defensive forum-topic tag: keeps per-topic context for the
                             // analyzer without ever throwing on schema differences.
                             try {
@@ -148,55 +176,64 @@ public final class AIChannelFetcher {
                         }
                     }
 
-                    // Extract photos (message photos + video/GIF document thumbnails):
-                    // porn channels are video-heavy, so ignoring TL_messageMediaDocument
-                    // left the AI with zero visual samples on those channels.
-                    if (photosToDownload.size() < (MAX_PHOTOS + (logoPhotoSize != null ? 1 : 0))) {
+                    // Extract ONLY the latest photo/visual media (1 photo)
+                    if (latestMediaTarget == null && msg.media != null) {
                         if (msg.media instanceof TLRPC.TL_messageMediaPhoto && msg.media.photo != null) {
-                            TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(msg.media.photo.sizes, 1280);
+                            TLRPC.Photo photo = msg.media.photo;
+                            TLRPC.PhotoSize photoSize = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, TARGET_IMAGE_SIZE);
                             if (photoSize != null) {
-                                photosToDownload.add(photoSize);
+                                ImageLocation photoLoc = ImageLocation.getForPhoto(photoSize, photo);
+                                if (photoLoc != null) {
+                                    latestMediaTarget = new MediaDownloadTarget(photoLoc, false);
+                                }
                             }
                         } else if (msg.media instanceof TLRPC.TL_messageMediaDocument && msg.media.document != null) {
                             TLRPC.Document doc = msg.media.document;
                             String mime = doc.mime_type != null ? doc.mime_type : "";
                             boolean visual = mime.startsWith("video/") || mime.equals("image/gif");
-                            TLRPC.PhotoSize thumb = doc.thumbs != null
-                                    ? FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, 1280)
-                                    : null;
-                            // Location guard: stripped ("s"/"i") or unavailable thumbs
-                            // cannot be downloaded through the attach-path flow.
-                            if (visual && thumb != null && thumb.location != null
-                                    && !(thumb.location instanceof TLRPC.TL_fileLocationUnavailable)) {
-                                photosToDownload.add(thumb);
+                            if (visual && doc.thumbs != null) {
+                                TLRPC.PhotoSize thumb = FileLoader.getClosestPhotoSizeWithSize(doc.thumbs, TARGET_IMAGE_SIZE);
+                                if (thumb != null && thumb.location != null
+                                        && !(thumb.location instanceof TLRPC.TL_fileLocationUnavailable)) {
+                                    ImageLocation docThumbLoc = ImageLocation.getForDocument(thumb, doc);
+                                    if (docThumbLoc != null) {
+                                        latestMediaTarget = new MediaDownloadTarget(docThumbLoc, false);
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
+            ArrayList<MediaDownloadTarget> targetsToDownload = new ArrayList<>();
+            if (logoTarget != null) {
+                targetsToDownload.add(logoTarget);
+            }
+            if (latestMediaTarget != null) {
+                targetsToDownload.add(latestMediaTarget);
+            }
+
             if (progressCallback != null) {
                 final int msgCount = data.textMessages.size();
-                final int photoCount = photosToDownload.size();
+                final int photoCount = targetsToDownload.size();
                 mainHandler.post(() -> progressCallback.onProgress(
                     msgCount, MAX_TEXT_MESSAGES, 0, photoCount,
-                    "📥 تم استخراج " + msgCount + " رسالة و " + photoCount + " صورة، جاري التنزيل..."
+                    "📥 تم استخراج " + msgCount + " رسالة و " + photoCount + " صورة، جاري التحميل..."
                 ));
             }
 
-            // Download photos in bypass mode safely (scoped to THIS channel so no other
-            // channel is unblocked while its media loads).
+            // Download media targets safely with channel bypass and standard FileLoader
             long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
-            downloadPhotosSafely(canonicalId, photosToDownload, progressCallback);
+            downloadMediaTargetsSafely(canonicalId, targetsToDownload, progressCallback);
 
             // Read downloaded files into byte arrays
-            int account = UserConfig.selectedAccount;
-            for (TLRPC.PhotoSize ps : photosToDownload) {
-                File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
-                if (file != null && file.exists() && file.length() > 0) {
+            for (MediaDownloadTarget target : targetsToDownload) {
+                File file = resolveMediaFile(currentAccount, target);
+                if (file != null) {
                     byte[] bytes = readFileToByteArray(file);
-                    if (bytes != null) {
-                        if (ps == logoPhotoSize) {
+                    if (bytes != null && bytes.length > 0) {
+                        if (target.isLogo) {
                             data.channelLogoBytes = bytes;
                         } else {
                             data.photoBytesList.add(bytes);
@@ -216,41 +253,52 @@ public final class AIChannelFetcher {
     }
 
     /**
-     * Legacy global-bypass entry point. Kept for compatibility; prefer
-     * {@link #downloadPhotosSafely(long, ArrayList, AIProgressCallback)} with the
-     * channel's canonical id so the bypass never leaks to other channels.
+     * Resolves the on-disk file for a media target, checking both the RAM target cache,
+     * the transient cache directory, and the persistent Telegram media directory.
      */
-    private static void downloadPhotosSafely(ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback) {
-        if (photos.isEmpty()) return;
-
-        int account = UserConfig.selectedAccount;
-        ContentGuardManager.setBypassMode(true);
-        try {
-            downloadPhotosInternal(photos, progressCallback, account);
-        } finally {
-            ContentGuardManager.setBypassMode(false);
+    private static File resolveMediaFile(int account, MediaDownloadTarget target) {
+        if (target == null || target.imageLocation == null) {
+            return null;
         }
+        if (target.resolvedFile != null && target.resolvedFile.exists() && target.resolvedFile.length() > 0) {
+            return target.resolvedFile;
+        }
+        File file = FileLoader.getInstance(account).getLocalFile(target.imageLocation);
+        if (file == null && target.imageLocation.location != null) {
+            file = FileLoader.getInstance(account).getPathToAttach(target.imageLocation.location, true);
+        }
+        if ((file == null || !file.exists() || file.length() == 0) && target.imageLocation.location != null) {
+            File persistentFile = FileLoader.getInstance(account).getPathToAttach(target.imageLocation.location, false);
+            if (persistentFile != null && persistentFile.exists() && persistentFile.length() > 0) {
+                file = persistentFile;
+            }
+        }
+        if (file != null && file.exists() && file.length() > 0) {
+            target.resolvedFile = file;
+            return file;
+        }
+        return null;
     }
 
     /** Channel-scoped bypass: only {@code canonicalId} is unblocked during the download wait. */
-    private static void downloadPhotosSafely(long canonicalId, ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback) {
-        if (photos.isEmpty()) return;
+    private static void downloadMediaTargetsSafely(long canonicalId, ArrayList<MediaDownloadTarget> targets, AIProgressCallback progressCallback) {
+        if (targets.isEmpty()) return;
 
         int account = UserConfig.selectedAccount;
         ContentGuardManager.setBypassModeForChannel(canonicalId, true);
         try {
-            downloadPhotosInternal(photos, progressCallback, account);
+            downloadMediaTargetsInternal(targets, progressCallback, account);
         } finally {
             ContentGuardManager.setBypassModeForChannel(canonicalId, false);
         }
     }
 
-    private static void downloadPhotosInternal(ArrayList<TLRPC.PhotoSize> photos, AIProgressCallback progressCallback, int account) {
-        for (TLRPC.PhotoSize ps : photos) {
-            File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
-            if (file == null || !file.exists()) {
+    private static void downloadMediaTargetsInternal(ArrayList<MediaDownloadTarget> targets, AIProgressCallback progressCallback, int account) {
+        for (MediaDownloadTarget target : targets) {
+            File file = resolveMediaFile(account, target);
+            if (file == null) {
                 FileLoader.getInstance(account).loadFile(
-                    ImageLocation.getForPhoto(ps, null),
+                    target.imageLocation,
                     null,
                     null,
                     FileLoader.PRIORITY_HIGH,
@@ -264,9 +312,9 @@ public final class AIChannelFetcher {
             boolean allReady = true;
             int downloaded = 0;
 
-            for (TLRPC.PhotoSize ps : photos) {
-                File file = FileLoader.getInstance(account).getPathToAttach(ps, true);
-                if (file != null && file.exists() && file.length() > 0) {
+            for (MediaDownloadTarget target : targets) {
+                File file = resolveMediaFile(account, target);
+                if (file != null) {
                     downloaded++;
                 } else {
                     allReady = false;
@@ -275,7 +323,7 @@ public final class AIChannelFetcher {
 
             if (progressCallback != null) {
                 final int count = downloaded;
-                final int total = photos.size();
+                final int total = targets.size();
                 mainHandler.post(() -> progressCallback.onProgress(-1, -1, count, total, "⏳ تنزيل الصور: " + count + "/" + total));
             }
 

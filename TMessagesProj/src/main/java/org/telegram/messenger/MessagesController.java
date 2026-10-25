@@ -23028,9 +23028,9 @@ public class MessagesController extends BaseController implements NotificationCe
     /**
      * Puregram linked-chat check (cache-only, never network): if this channel's
      * cached {@code ChatFull} carries a non-zero {@code linked_chat_id} whose
-     * gate verdict is anything other than ALLOWED, the open is refused
-     * (fail-closed, reported as BLOCKED). Fully null-guarded; missing cache
-     * (no ChatFull) means no evidence of linked risk, so it passes.
+     * gate verdict is explicitly BLOCKED or REVIEW, the open is refused.
+     * Unscanned/UNKNOWN linked chats do not block the clean channel; they will be
+     * independently guarded if the user navigates into them. Fully null-guarded.
      */
     private boolean isLinkedChatBlocked(TLRPC.Chat chat) {
         try {
@@ -23065,7 +23065,7 @@ public class MessagesController extends BaseController implements NotificationCe
             } catch (Exception e) {
                 return false;
             }
-            return linkedVerdict != ChannelAccessGate.Verdict.ALLOWED;
+            return linkedVerdict == ChannelAccessGate.Verdict.BLOCKED || linkedVerdict == ChannelAccessGate.Verdict.REVIEW;
         } catch (Exception e) {
             return false;
         }

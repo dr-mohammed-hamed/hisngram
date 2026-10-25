@@ -2,6 +2,7 @@ package org.telegram.messenger.puregram.ui;
 
 import android.app.Activity;
 import android.content.Context;
+import android.os.Bundle;
 import android.os.CountDownTimer;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -36,6 +37,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.Theme;
+import org.telegram.ui.ChatActivity;
 import org.telegram.ui.Components.LayoutHelper;
 
 public final class PuregramScanUIHelper {
@@ -105,7 +107,7 @@ public final class PuregramScanUIHelper {
         statusText.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
 
         TextView progressDetails = new TextView(activity);
-        progressDetails.setText("📝 الرسائل: 0/20  |  🖼️ الصور: 0/5");
+        progressDetails.setText("📝 الرسائل: 0/20  |  🖼️ الصور: 0/1");
         progressDetails.setGravity(Gravity.CENTER);
         progressDetails.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
         progressDetails.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
@@ -257,12 +259,7 @@ public final class PuregramScanUIHelper {
         } else {
             builder.setTitle("✅ القناة آمنة ومقبولة");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
-            builder.setPositiveButton("إعادة تحميل القناة", (dialog, which) -> {
-                // REAL reload: drop the stale cached dialog message, then force a
-                // fresh server load for the canonical id + full chat info, so the
-                // newly-ALLOWED verdict renders without reopening the chat.
-                // finishFragment is intentionally NOT called here (allowed path);
-                // it stays only on the blockPeer (banned) path above.
+            builder.setPositiveButton("دخول القناة", (dialog, which) -> {
                 long canonicalId = PuregramBridge.toCanonicalDialogId(chat.id, org.telegram.messenger.ChatObject.isChannel(chat));
                 MessagesController mc = MessagesController.getInstance(fragment.getCurrentAccount());
                 if (mc != null) {
@@ -274,7 +271,13 @@ public final class PuregramScanUIHelper {
                     mc.loadMessages(canonicalId, 0, true, 30, 0, 0, true, 0, classGuid, 2, 0, 0, 0, 0, 0, false);
                     mc.loadFullChat(chat.id, 0, true);
                 }
+                if (!(fragment instanceof ChatActivity)) {
+                    Bundle args = new Bundle();
+                    args.putLong("chat_id", chat.id);
+                    fragment.presentFragment(new ChatActivity(args));
+                }
             });
+            builder.setNegativeButton("إغلاق", null);
         }
         fragment.showDialog(builder.create());
     }

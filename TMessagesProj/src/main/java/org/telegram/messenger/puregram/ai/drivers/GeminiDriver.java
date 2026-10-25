@@ -91,9 +91,14 @@ public class GeminiDriver implements IAIProviderDriver {
                 contentObj.put("role", "user");
                 JSONArray parts = new JSONArray();
 
-                // Text part
+                // Text part (inject instructions directly into prompt to ensure Gemma/open models observe it)
                 JSONObject textPart = new JSONObject();
-                textPart.put("text", data.getFormattedSummaryText());
+                String promptText = PuregramConstants.DEFAULT_SYSTEM_INSTRUCTION + "\n\n"
+                    + data.getFormattedSummaryText() + "\n\n"
+                    + "تنبيه حاسم وإلزامي: يجب أن تكون إجابتك حصراً وبشكل قطعي بصيغة JSON التالية بدون أي نص أو شرح أو مقدمة قبلها أو بعدها:\n"
+                    + "{\"shouldBan\": boolean, \"reason\": string, \"confidence\": integer, \"details\": string, \"detectedContent\": [string]}\n"
+                    + "ابدأ ردك مباشرة برمز { وأنهه برمز }.";
+                textPart.put("text", promptText);
                 parts.put(textPart);
 
                 // Logo if available
@@ -122,9 +127,48 @@ public class GeminiDriver implements IAIProviderDriver {
                 contentsArray.put(contentObj);
                 root.put("contents", contentsArray);
 
-                // 3. Generation Config (Force JSON)
+                // 3. Generation Config (Force JSON & responseSchema for constrained decoding)
                 JSONObject genConfig = new JSONObject();
                 genConfig.put("response_mime_type", "application/json");
+                genConfig.put("responseMimeType", "application/json");
+
+                JSONObject responseSchema = new JSONObject();
+                responseSchema.put("type", "OBJECT");
+                JSONObject properties = new JSONObject();
+
+                JSONObject pShouldBan = new JSONObject();
+                pShouldBan.put("type", "BOOLEAN");
+                properties.put("shouldBan", pShouldBan);
+
+                JSONObject pReason = new JSONObject();
+                pReason.put("type", "STRING");
+                properties.put("reason", pReason);
+
+                JSONObject pConfidence = new JSONObject();
+                pConfidence.put("type", "INTEGER");
+                properties.put("confidence", pConfidence);
+
+                JSONObject pDetails = new JSONObject();
+                pDetails.put("type", "STRING");
+                properties.put("details", pDetails);
+
+                JSONObject pDetected = new JSONObject();
+                pDetected.put("type", "ARRAY");
+                JSONObject pItem = new JSONObject();
+                pItem.put("type", "STRING");
+                pDetected.put("items", pItem);
+                properties.put("detectedContent", pDetected);
+
+                responseSchema.put("properties", properties);
+
+                JSONArray required = new JSONArray();
+                required.put("shouldBan");
+                required.put("reason");
+                required.put("confidence");
+                responseSchema.put("required", required);
+
+                genConfig.put("response_schema", responseSchema);
+                genConfig.put("responseSchema", responseSchema);
                 root.put("generationConfig", genConfig);
 
                 // 4. Safety Settings (BLOCK_NONE for complete inspection)

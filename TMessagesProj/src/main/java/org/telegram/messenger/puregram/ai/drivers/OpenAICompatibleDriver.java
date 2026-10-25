@@ -38,7 +38,15 @@ public class OpenAICompatibleDriver implements IAIProviderDriver {
 
     @Override
     public boolean isConfigured() {
-        return !TextUtils.isEmpty(PuregramConfig.getInstance().getAIApiKey());
+        String key = PuregramConfig.getInstance().getAIApiKey();
+        if (TextUtils.isEmpty(key)) return false;
+        String baseUrl = PuregramConfig.getInstance().getAIBaseUrl();
+        if (TextUtils.isEmpty(baseUrl) || baseUrl.contains("api.openai.com")) {
+            if (key.startsWith("gsk_")) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override

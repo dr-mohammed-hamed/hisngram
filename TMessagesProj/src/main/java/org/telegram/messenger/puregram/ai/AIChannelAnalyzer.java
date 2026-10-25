@@ -61,7 +61,8 @@ public class AIChannelAnalyzer {
             public void onSuccess(ChannelScanData data) {
                 int msgCount = data != null && data.textMessages != null ? data.textMessages.size() : 0;
                 int photoCount = data != null && data.photoBytesList != null ? data.photoBytesList.size() : 0;
-                PuregramLog.d("AI_SAMPLING", "Channel content sampled: " + msgCount + " messages, " + photoCount + " photos. Dispatching through " + chain.size() + " AI driver(s).");
+                boolean hasLogo = data != null && data.channelLogoBytes != null && data.channelLogoBytes.length > 0;
+                PuregramLog.d("AI_SAMPLING", "Channel content sampled: " + msgCount + " messages, " + photoCount + " photos" + (hasLogo ? " (+ logo)" : "") + ". Dispatching through " + chain.size() + " AI driver(s).");
                 dispatchWithFallback(data, chain, 0, callback, progressCallback);
             }
 
