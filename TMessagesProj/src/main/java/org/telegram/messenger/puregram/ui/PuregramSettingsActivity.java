@@ -4,13 +4,17 @@ import android.content.Context;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+
+import org.telegram.ui.Components.LayoutHelper;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
@@ -60,6 +64,7 @@ public class PuregramSettingsActivity extends BaseFragment {
     private String currentAiModel = "";
     private String currentCloudUrl = "";
     private String currentCloudKey = "";
+    private long lastSyncTime;
 
     @Override
     public boolean onFragmentCreate() {
@@ -93,15 +98,15 @@ public class PuregramSettingsActivity extends BaseFragment {
         rowCount = 0;
         aiHeaderRow = rowCount++;
         aiProviderRow = rowCount++;
-        aiApiKeyRow = rowCount++;
-        aiBaseUrlRow = rowCount++;
+        aiApiKeyRow = -1;
+        aiBaseUrlRow = -1;
         aiModelRow = rowCount++;
         aiShadowRow = rowCount++;
 
         cloudHeaderRow = rowCount++;
         cloudProviderRow = rowCount++;
         cloudUrlRow = rowCount++;
-        cloudKeyRow = rowCount++;
+        cloudKeyRow = -1;
         cloudShadowRow = rowCount++;
 
         saveRow = rowCount++;
@@ -136,12 +141,19 @@ public class PuregramSettingsActivity extends BaseFragment {
         listView.setOnItemClickListener((view, position) -> {
             if (position == aiProviderRow) {
                 showAIProviderDialog();
+            } else if (position == aiModelRow) {
+                showAIModelDialog();
             } else if (position == cloudProviderRow) {
                 showCloudProviderDialog();
             } else if (position == saveRow) {
                 saveAllSettings();
                 Toast.makeText(getParentActivity(), "تم حفظ الإعدادات بنجاح ✅", Toast.LENGTH_SHORT).show();
             } else if (position == syncRow) {
+                long now = android.os.SystemClock.elapsedRealtime();
+                if (now - lastSyncTime < 2000) {
+                    return;
+                }
+                lastSyncTime = now;
                 saveAllSettings();
                 CloudSettingsSync.saveSettingsToSavedMessages(currentAccount);
                 Toast.makeText(getParentActivity(), "تمت المزامنة وحفظ نسخة في الرسائل المحفوظة ☁️", Toast.LENGTH_SHORT).show();
@@ -154,11 +166,8 @@ public class PuregramSettingsActivity extends BaseFragment {
 
     private void saveAllSettings() {
         PuregramConfig cfg = PuregramConfig.getInstance();
-        cfg.setAIApiKey(currentAiKey);
-        cfg.setAIBaseUrl(currentAiBaseUrl);
         cfg.setAIModelName(currentAiModel);
         cfg.setCloudUrl(currentCloudUrl);
-        cfg.setCloudKey(currentCloudKey);
     }
 
     private void showAIProviderDialog() {
@@ -166,8 +175,8 @@ public class PuregramSettingsActivity extends BaseFragment {
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("اختر مزود الذكاء الاصطناعي");
         final CharSequence[] items = {
-            PuregramConstants.PROVIDER_GEMINI + " (Google)",
-            PuregramConstants.PROVIDER_GROQ + " (Llama-3-Vision)",
+            PuregramConstants.PROVIDER_GEMINI + " (Google Gemma 4 / Gemini)",
+            PuregramConstants.PROVIDER_GROQ + " (Groq Cloud Qwen 3.8 / LPU)",
             PuregramConstants.PROVIDER_OPENAI_COMPATIBLE + " (مخصص/OpenAI)"
         };
         final String[] keys = {
@@ -177,10 +186,92 @@ public class PuregramSettingsActivity extends BaseFragment {
         };
 
         builder.setItems(items, (dialog, which) -> {
-            PuregramConfig.getInstance().setAIProvider(keys[which]);
+            String selected = keys[which];
+            PuregramConfig.getInstance().setAIProvider(selected);
+            if (PuregramConstants.PROVIDER_GROQ.equals(selected)) {
+                currentAiModel = PuregramConstants.DEFAULT_GROQ_MODEL;
+            } else if (PuregramConstants.PROVIDER_GEMINI.equals(selected)) {
+                currentAiModel = PuregramConstants.DEFAULT_GEMINI_MODEL;
+            }
+            PuregramConfig.getInstance().setAIModelName(currentAiModel);
             dialog.dismiss();
             if (listAdapter != null) {
                 listAdapter.notifyDataSetChanged();
+            }
+        });
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void showAIModelDialog() {
+        if (getParentActivity() == null) return;
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle("اختر نموذج فحص القنوات");
+        final CharSequence[] items = {
+            "Groq Qwen 3.8 (" + PuregramConstants.DEFAULT_GROQ_MODEL + ") - فائق السرعة LPU (الافتراضي)",
+            "Google Gemma 4 (" + PuregramConstants.DEFAULT_GEMINI_MODEL + ") - موصى به (احتياطي)",
+            "Google Gemini 2.5 (gemini-2.5-flash-lite)",
+            "Llama 3.2 Vision (llama-3.2-11b-vision-preview)",
+            "نموذج مخصص يدوي (Custom Model)..."
+        };
+        final String[] models = {
+            PuregramConstants.DEFAULT_GROQ_MODEL,
+            PuregramConstants.DEFAULT_GEMINI_MODEL,
+            "gemini-2.5-flash-lite",
+            "llama-3.2-11b-vision-preview",
+            "custom"
+        };
+
+        builder.setItems(items, (dialog, which) -> {
+            dialog.dismiss();
+            if ("custom".equals(models[which])) {
+                showCustomModelInputDialog();
+            } else {
+                currentAiModel = models[which];
+                PuregramConfig.getInstance().setAIModelName(currentAiModel);
+                if (currentAiModel.contains("qwen") || currentAiModel.contains("llama")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GROQ);
+                } else if (currentAiModel.contains("gemini") || currentAiModel.contains("gemma")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GEMINI);
+                }
+                if (listAdapter != null) {
+                    listAdapter.notifyDataSetChanged();
+                }
+            }
+        });
+        builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void showCustomModelInputDialog() {
+        if (getParentActivity() == null) return;
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        builder.setTitle("أدخل اسم النموذج المخصص");
+
+        final EditText input = new EditText(getParentActivity());
+        input.setText(currentAiModel);
+        input.setHint("مثال: qwen/qwen3.8-27b أو gemma-4-26b-a4b-it");
+        input.setTextColor(Theme.getColor(Theme.key_dialogTextBlack, getResourceProvider()));
+        input.setHintTextColor(Theme.getColor(Theme.key_dialogTextHint, getResourceProvider()));
+        input.setTextSize(16);
+
+        FrameLayout container = new FrameLayout(getParentActivity());
+        int gravity = (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT) | Gravity.TOP;
+        container.addView(input, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, gravity, 24, 8, 24, 8));
+        builder.setView(container);
+
+        builder.setPositiveButton("تعيين", (dialog, which) -> {
+            currentAiModel = input.getText().toString().trim();
+            if (!TextUtils.isEmpty(currentAiModel)) {
+                PuregramConfig.getInstance().setAIModelName(currentAiModel);
+                if (currentAiModel.contains("qwen") || currentAiModel.contains("llama")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GROQ);
+                } else if (currentAiModel.contains("gemini") || currentAiModel.contains("gemma")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GEMINI);
+                }
+                if (listAdapter != null) {
+                    listAdapter.notifyDataSetChanged();
+                }
             }
         });
         builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
@@ -232,7 +323,7 @@ public class PuregramSettingsActivity extends BaseFragment {
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int pos = holder.getAdapterPosition();
-            return pos == aiProviderRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
+            return pos == aiProviderRow || pos == aiModelRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
         }
 
         @Override
@@ -268,7 +359,7 @@ public class PuregramSettingsActivity extends BaseFragment {
                 case 1: {
                     HeaderCell cell = (HeaderCell) holder.itemView;
                     if (position == aiHeaderRow) {
-                        cell.setText("منظومة الذكاء الاصطناعي (AI Provider)");
+                        cell.setText("منظومة الذكاء الاصطناعي (AI Engine)");
                     } else if (position == cloudHeaderRow) {
                         cell.setText("منظومة السحابة والقواعد (Cloud Storage)");
                     }
@@ -278,6 +369,12 @@ public class PuregramSettingsActivity extends BaseFragment {
                     TextSettingsCell cell = (TextSettingsCell) holder.itemView;
                     if (position == aiProviderRow) {
                         cell.setTextAndValue("مزود الذكاء الاصطناعي", PuregramConfig.getInstance().getAIProvider(), true);
+                    } else if (position == aiModelRow) {
+                        String current = PuregramConfig.getInstance().getAIModelName();
+                        if (TextUtils.isEmpty(current)) {
+                            current = PuregramConstants.DEFAULT_GROQ_MODEL;
+                        }
+                        cell.setTextAndValue("نموذج فحص القنوات", current, false);
                     } else if (position == cloudProviderRow) {
                         cell.setTextAndValue("مزود الخدمة السحابية", PuregramConfig.getInstance().getCloudProvider(), true);
                     } else if (position == saveRow) {
@@ -294,45 +391,13 @@ public class PuregramSettingsActivity extends BaseFragment {
                         cell.getTextView().removeTextChangedListener(oldWatcher);
                     }
                     TextWatcher newWatcher = null;
-                    if (position == aiApiKeyRow) {
-                        cell.setText(currentAiKey, true);
-                        cell.getTextView().setHint("مفتاح API الخاص بالذكاء الاصطناعي");
-                        newWatcher = new TextWatcher() {
-                            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                            @Override public void afterTextChanged(Editable s) { currentAiKey = s.toString(); }
-                        };
-                    } else if (position == aiBaseUrlRow) {
-                        cell.setText(currentAiBaseUrl, true);
-                        cell.getTextView().setHint("رابط API مخصص (اختياري لـ Groq/OpenAI)");
-                        newWatcher = new TextWatcher() {
-                            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                            @Override public void afterTextChanged(Editable s) { currentAiBaseUrl = s.toString(); }
-                        };
-                    } else if (position == aiModelRow) {
-                        cell.setText(currentAiModel, false);
-                        cell.getTextView().setHint("اسم النموذج (مثال: gemini-2.5-flash-lite / llama-3.2-11b)");
-                        newWatcher = new TextWatcher() {
-                            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                            @Override public void afterTextChanged(Editable s) { currentAiModel = s.toString(); }
-                        };
-                    } else if (position == cloudUrlRow) {
+                    if (position == cloudUrlRow) {
                         cell.setText(currentCloudUrl, true);
-                        cell.getTextView().setHint("رابط السحابة (Supabase / Firebase URL)");
+                        cell.getTextView().setHint("رابط خادم السحابة (Workers / Supabase)");
                         newWatcher = new TextWatcher() {
                             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
                             @Override public void afterTextChanged(Editable s) { currentCloudUrl = s.toString(); }
-                        };
-                    } else if (position == cloudKeyRow) {
-                        cell.setText(currentCloudKey, false);
-                        cell.getTextView().setHint("مفتاح السحابة (Anon Key / Auth Secret)");
-                        newWatcher = new TextWatcher() {
-                            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-                            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
-                            @Override public void afterTextChanged(Editable s) { currentCloudKey = s.toString(); }
                         };
                     }
                     if (newWatcher != null) {
@@ -344,7 +409,7 @@ public class PuregramSettingsActivity extends BaseFragment {
                 case 5: {
                     TextInfoPrivacyCell cell = (TextInfoPrivacyCell) holder.itemView;
                     if (position == infoRow) {
-                        cell.setText("تتيح لك هذه الشاشة التبديل بمرونة بين أي مزود ذكاء اصطناعي (مثل Google Gemini أو Groq أو خوادم محلية) وأي خدمة سحابية لحفظ القنوات المفحوصة. تتم المزامنة بتشفير آمن.");
+                        cell.setText("مفاتيح الـ API مؤمنة ومشفرة تماماً داخل النظام ومحمية من الظهور على الشاشة. يدعم التطبيق التبديل التلقائي (Auto-Failover) السلس بين النماذج لضمان استمرارية فحص القنوات دون توقف.");
                     }
                     break;
                 }
@@ -355,9 +420,9 @@ public class PuregramSettingsActivity extends BaseFragment {
         public int getItemViewType(int position) {
             if (position == aiHeaderRow || position == cloudHeaderRow) {
                 return 1;
-            } else if (position == aiProviderRow || position == cloudProviderRow || position == saveRow || position == syncRow) {
+            } else if (position == aiProviderRow || position == aiModelRow || position == cloudProviderRow || position == saveRow || position == syncRow) {
                 return 2;
-            } else if (position == aiApiKeyRow || position == aiBaseUrlRow || position == aiModelRow || position == cloudUrlRow || position == cloudKeyRow) {
+            } else if (position == cloudUrlRow) {
                 return 3;
             } else if (position == aiShadowRow || position == cloudShadowRow) {
                 return 4;

@@ -39,12 +39,12 @@ public class GeminiDriver implements IAIProviderDriver {
 
     @Override
     public boolean isConfigured() {
-        return !TextUtils.isEmpty(PuregramConfig.getInstance().getAIApiKey());
+        return !TextUtils.isEmpty(PuregramConfig.getInstance().getGeminiApiKey());
     }
 
     @Override
     public void analyze(ChannelScanData data, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
-        String apiKey = PuregramConfig.getInstance().getAIApiKey();
+        String apiKey = PuregramConfig.getInstance().getGeminiApiKey();
         if (TextUtils.isEmpty(apiKey)) {
             mainHandler.post(() -> callback.onError("لم يتم ضبط مفتاح Gemini API Key في الإعدادات."));
             return;
@@ -54,15 +54,15 @@ public class GeminiDriver implements IAIProviderDriver {
             mainHandler.post(() -> progressCallback.onProgress(
                 data.textMessages.size(), 20,
                 data.photoBytesList.size(), data.photoBytesList.size(),
-                "🤖 جاري إرسال البيانات إلى Google Gemini..."
+                "🤖 جاري إرسال البيانات إلى Google Gemini (Gemma 4)..."
             ));
         }
 
         executor.execute(() -> {
             try {
                 String model = PuregramConfig.getInstance().getAIModelName();
-                if (TextUtils.isEmpty(model)) {
-                    model = "gemini-2.5-flash-lite";
+                if (TextUtils.isEmpty(model) || (!model.toLowerCase().contains("gemini") && !model.toLowerCase().contains("gemma"))) {
+                    model = PuregramConstants.DEFAULT_GEMINI_MODEL;
                 }
 
                 String urlString = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + apiKey;
@@ -237,6 +237,9 @@ public class GeminiDriver implements IAIProviderDriver {
             if (parts == null || parts.length() == 0) return ChannelScanResult.error("محتوى Gemini فارغ.");
 
             String text = parts.getJSONObject(0).optString("text", "{}").trim();
+            if (text.contains("<think>")) {
+                text = text.replaceAll("(?s)<think>.*?</think>", "").trim();
+            }
             if (text.startsWith("```json")) {
                 text = text.substring(7);
             } else if (text.startsWith("```")) {
@@ -246,6 +249,13 @@ public class GeminiDriver implements IAIProviderDriver {
                 text = text.substring(0, text.length() - 3);
             }
             text = text.trim();
+
+            int firstBrace = text.indexOf('{');
+            int lastBrace = text.lastIndexOf('}');
+            if (firstBrace == -1 || lastBrace <= firstBrace) {
+                return ChannelScanResult.error("استجابة Gemini لم تتضمن كائن JSON صالح: " + (text.length() > 80 ? text.substring(0, 80) + "..." : text));
+            }
+            text = text.substring(firstBrace, lastBrace + 1).trim();
             JSONObject parsed = new JSONObject(text);
 
             result.shouldBan = parsed.optBoolean("shouldBan", false);

@@ -39,7 +39,7 @@ public class AIChannelAnalyzer {
         String active = PuregramConfig.getInstance().getAIProvider();
         IAIProviderDriver driver = drivers.get(active);
         if (driver == null) {
-            driver = drivers.get(PuregramConstants.PROVIDER_GEMINI);
+            driver = drivers.get(PuregramConstants.PROVIDER_GROQ);
         }
         return driver;
     }
@@ -92,8 +92,8 @@ public class AIChannelAnalyzer {
             chain.add(active);
         }
         String[] order = {
-            PuregramConstants.PROVIDER_GEMINI,
             PuregramConstants.PROVIDER_GROQ,
+            PuregramConstants.PROVIDER_GEMINI,
             PuregramConstants.PROVIDER_OPENAI_COMPATIBLE
         };
         for (String name : order) {

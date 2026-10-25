@@ -23,6 +23,7 @@ public final class PuregramConfig {
     }
 
     private static final String KEY_CLOUDFLARE_MIGRATED = "cf_migrated_v1";
+    private static final String KEY_GROQ_MIGRATED = "groq_migrated_v1";
 
     private PuregramConfig() {
         Context context = ApplicationLoader.applicationContext;
@@ -42,17 +43,26 @@ public final class PuregramConfig {
             }
             editor.apply();
         }
+
+        // Automatic one-time migration to Groq (qwen/qwen3.8-27b) for existing installs
+        if (!prefs.getBoolean(KEY_GROQ_MIGRATED, false)) {
+            prefs.edit()
+                .putString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_GROQ)
+                .putString(PuregramConstants.KEY_AI_MODEL_NAME, PuregramConstants.DEFAULT_GROQ_MODEL)
+                .putBoolean(KEY_GROQ_MIGRATED, true)
+                .apply();
+        }
     }
 
     public String getAIProvider() {
-        return prefs.getString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_GEMINI);
+        return prefs.getString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_GROQ);
     }
 
     public void setAIProvider(String provider) {
         prefs.edit().putString(PuregramConstants.KEY_AI_PROVIDER, provider).apply();
     }
 
-    public String getAIApiKey() {
+    public String getGeminiApiKey() {
         String key = prefs.getString(PuregramConstants.KEY_AI_API_KEY, "");
         if (TextUtils.isEmpty(key)) {
             return !TextUtils.isEmpty(BuildVars.GEMINI_API_KEY) ? BuildVars.GEMINI_API_KEY : "";
@@ -60,8 +70,32 @@ public final class PuregramConfig {
         return key;
     }
 
+    public String getAIApiKey() {
+        String provider = getAIProvider();
+        if (PuregramConstants.PROVIDER_GROQ.equals(provider)) {
+            return getGroqApiKey();
+        }
+        return getGeminiApiKey();
+    }
+
     public void setAIApiKey(String key) {
-        prefs.edit().putString(PuregramConstants.KEY_AI_API_KEY, key != null ? key.trim() : "").apply();
+        if (PuregramConstants.PROVIDER_GROQ.equals(getAIProvider())) {
+            setGroqApiKey(key);
+        } else {
+            prefs.edit().putString(PuregramConstants.KEY_AI_API_KEY, key != null ? key.trim() : "").apply();
+        }
+    }
+
+    public String getGroqApiKey() {
+        String key = prefs.getString("groq_api_key", "");
+        if (TextUtils.isEmpty(key)) {
+            return !TextUtils.isEmpty(BuildVars.GROQ_API_KEY) ? BuildVars.GROQ_API_KEY : "";
+        }
+        return key;
+    }
+
+    public void setGroqApiKey(String key) {
+        prefs.edit().putString("groq_api_key", key != null ? key.trim() : "").apply();
     }
 
     public String getAIBaseUrl() {
@@ -73,7 +107,17 @@ public final class PuregramConfig {
     }
 
     public String getAIModelName() {
-        return prefs.getString(PuregramConstants.KEY_AI_MODEL_NAME, "");
+        String model = prefs.getString(PuregramConstants.KEY_AI_MODEL_NAME, "");
+        if (TextUtils.isEmpty(model)) {
+            String provider = getAIProvider();
+            if (PuregramConstants.PROVIDER_GEMINI.equals(provider)) {
+                return PuregramConstants.DEFAULT_GEMINI_MODEL;
+            } else if (PuregramConstants.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) {
+                return "gpt-4o-mini";
+            }
+            return PuregramConstants.DEFAULT_GROQ_MODEL;
+        }
+        return model;
     }
 
     public void setAIModelName(String model) {

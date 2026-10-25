@@ -38,12 +38,12 @@ public class GroqDriver implements IAIProviderDriver {
 
     @Override
     public boolean isConfigured() {
-        return !TextUtils.isEmpty(PuregramConfig.getInstance().getAIApiKey());
+        return !TextUtils.isEmpty(PuregramConfig.getInstance().getGroqApiKey());
     }
 
     @Override
     public void analyze(ChannelScanData data, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
-        String apiKey = PuregramConfig.getInstance().getAIApiKey();
+        String apiKey = PuregramConfig.getInstance().getGroqApiKey();
         if (TextUtils.isEmpty(apiKey)) {
             mainHandler.post(() -> callback.onError("لم يتم ضبط مفتاح Groq API Key في الإعدادات."));
             return;
@@ -53,15 +53,15 @@ public class GroqDriver implements IAIProviderDriver {
             mainHandler.post(() -> progressCallback.onProgress(
                 data.textMessages.size(), 20,
                 data.photoBytesList.size(), data.photoBytesList.size(),
-                "⚡ جاري إرسال البيانات إلى سحابة Groq فائقة السرعة..."
+                "⚡ جاري إرسال البيانات إلى سحابة Groq فائقة السرعة (Qwen 3.8)..."
             ));
         }
 
         executor.execute(() -> {
             try {
                 String model = PuregramConfig.getInstance().getAIModelName();
-                if (TextUtils.isEmpty(model)) {
-                    model = "llama-3.2-11b-vision-preview";
+                if (TextUtils.isEmpty(model) || (!model.toLowerCase().contains("qwen") && !model.toLowerCase().contains("llama"))) {
+                    model = PuregramConstants.DEFAULT_GROQ_MODEL;
                 }
 
                 String baseUrl = PuregramConfig.getInstance().getAIBaseUrl();
@@ -191,6 +191,9 @@ public class GroqDriver implements IAIProviderDriver {
             if (message == null) return ChannelScanResult.error("استجابة Groq غير صالحة.");
 
             String content = message.optString("content", "{}").trim();
+            if (content.contains("<think>")) {
+                content = content.replaceAll("(?s)<think>.*?</think>", "").trim();
+            }
             if (content.startsWith("```json")) {
                 content = content.substring(7);
             } else if (content.startsWith("```")) {
@@ -200,6 +203,13 @@ public class GroqDriver implements IAIProviderDriver {
                 content = content.substring(0, content.length() - 3);
             }
             content = content.trim();
+
+            int firstBrace = content.indexOf('{');
+            int lastBrace = content.lastIndexOf('}');
+            if (firstBrace == -1 || lastBrace <= firstBrace) {
+                return ChannelScanResult.error("استجابة Groq لم تتضمن كائن JSON صالح: " + (content.length() > 80 ? content.substring(0, 80) + "..." : content));
+            }
+            content = content.substring(firstBrace, lastBrace + 1).trim();
             JSONObject parsed = new JSONObject(content);
 
             result.shouldBan = parsed.optBoolean("shouldBan", false);

@@ -172,6 +172,7 @@ android {
         def localSupabaseUrl = rootProject.ext.getLocalProp("SUPABASE_URL", "")
         def localSupabaseKey = rootProject.ext.getLocalProp("SUPABASE_KEY", "")
         def localGeminiApiKey = rootProject.ext.getLocalProp("GEMINI_API_KEY", "")
+        def localGroqApiKey = rootProject.ext.getLocalProp("GROQ_API_KEY", "")
 
         buildConfigField "int", "APP_ID", localAppId
         buildConfigField "String", "APP_HASH", "\"" + localAppHash + "\""
@@ -179,6 +180,7 @@ android {
         buildConfigField "String", "SUPABASE_URL", "\"" + localSupabaseUrl + "\""
         buildConfigField "String", "SUPABASE_KEY", "\"" + localSupabaseKey + "\""
         buildConfigField "String", "GEMINI_API_KEY", "\"" + localGeminiApiKey + "\""
+        buildConfigField "String", "GROQ_API_KEY", "\"" + localGroqApiKey + "\""
     }
 
     buildTypes {

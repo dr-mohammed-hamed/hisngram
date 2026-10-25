@@ -47,6 +47,7 @@ public class BuildVars {
     public static String SUPABASE_URL = BuildConfig.SUPABASE_URL;
     public static String SUPABASE_KEY = BuildConfig.SUPABASE_KEY;
     public static String GEMINI_API_KEY = BuildConfig.GEMINI_API_KEY;
+    public static String GROQ_API_KEY = BuildConfig.GROQ_API_KEY;
 
     static {
         if (ApplicationLoader.applicationContext != null) {

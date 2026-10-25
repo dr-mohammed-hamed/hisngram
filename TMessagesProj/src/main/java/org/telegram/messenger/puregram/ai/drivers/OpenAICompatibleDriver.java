@@ -182,6 +182,9 @@ public class OpenAICompatibleDriver implements IAIProviderDriver {
             if (message == null) return ChannelScanResult.error("الاستجابة غير صالحة.");
 
             String content = message.optString("content", "{}").trim();
+            if (content.contains("<think>")) {
+                content = content.replaceAll("(?s)<think>.*?</think>", "").trim();
+            }
             if (content.startsWith("```json")) {
                 content = content.substring(7);
             } else if (content.startsWith("```")) {
@@ -191,6 +194,13 @@ public class OpenAICompatibleDriver implements IAIProviderDriver {
                 content = content.substring(0, content.length() - 3);
             }
             content = content.trim();
+
+            int firstBrace = content.indexOf('{');
+            int lastBrace = content.lastIndexOf('}');
+            if (firstBrace == -1 || lastBrace <= firstBrace) {
+                return ChannelScanResult.error("استجابة المزود لم تتضمن كائن JSON صالح: " + (content.length() > 80 ? content.substring(0, 80) + "..." : content));
+            }
+            content = content.substring(firstBrace, lastBrace + 1).trim();
             JSONObject parsed = new JSONObject(content);
 
             result.shouldBan = parsed.optBoolean("shouldBan", false);

@@ -19,6 +19,9 @@ public final class PuregramConstants {
     public static final String PROVIDER_GROQ = "Groq";
     public static final String PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible";
 
+    public static final String DEFAULT_GEMINI_MODEL = "gemma-4-26b-a4b-it";
+    public static final String DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+
     public static final String CLOUD_CLOUDFLARE = "Cloudflare D1";
     public static final String CLOUD_SUPABASE = "Supabase";
     public static final String CLOUD_FIREBASE = "Firebase";
