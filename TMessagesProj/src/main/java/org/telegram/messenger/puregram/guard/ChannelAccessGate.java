@@ -74,10 +74,54 @@ public final class ChannelAccessGate {
     }
 
     /**
-     * Gate scope: channels + groups (megagroups included). Never matches users / secret chats.
+     * Gate scope: channels + groups of ALL types (megagroups, gigagroups, forums, AND basic TL_chat).
+     * Never matches users / secret chats.
      */
     public static boolean isChatInScope(TLRPC.Chat chat) {
-        return chat != null && ChatObject.isChannel(chat);
+        return chat != null && (ChatObject.isChannel(chat) || chat instanceof TLRPC.TL_chat || chat instanceof TLRPC.TL_chatForbidden);
+    }
+
+    /**
+     * Gate scope for Bots: true only when user is a non-null Bot.
+     * Regular users (1-to-1 non-bot chats) always return false and pass through untouched.
+     */
+    public static boolean isBotInScope(TLRPC.User user) {
+        return user != null && user.bot;
+    }
+
+    /**
+     * Canonical ID for a bot. Bots use positive userId (consistent with Telegram's peer model).
+     */
+    public static long canonicalIdForBot(TLRPC.User user) {
+        return user != null ? user.id : 0;
+    }
+
+    /**
+     * O(1) RAM-only synchronous decision for a bot with Telegram Native fast-path.
+     * Safe to call on the UI thread.
+     */
+    public static Verdict decideBot(long botId, String username, TLRPC.User user) {
+        ContentGuardManager mgr = ContentGuardManager.getInstance();
+        if (user != null && TelegramNativeGuardHelper.isNativeViolation(user)) {
+            if (mgr.getChannelStatus(botId, username) != ChannelStatus.BLOCKED) {
+                TelegramNativeGuardHelper.autoBanBotAndSyncCloud(user);
+            }
+            return Verdict.BLOCKED;
+        }
+        if (mgr.isScanning(botId) || isInFlight(botId)) {
+            return Verdict.SYNCING;
+        }
+        ChannelStatus status = mgr.getChannelStatus(botId, username);
+        if (status == ChannelStatus.BLOCKED) {
+            return Verdict.BLOCKED;
+        }
+        if (status == ChannelStatus.REVIEW) {
+            return Verdict.REVIEW;
+        }
+        if (status == ChannelStatus.ALLOWED) {
+            return mgr.isVerdictFresh(botId) ? Verdict.ALLOWED : Verdict.SYNCING;
+        }
+        return Verdict.UNKNOWN;
     }
 
     /**

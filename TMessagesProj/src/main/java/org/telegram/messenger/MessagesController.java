@@ -22761,22 +22761,67 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 AlertDialog.Builder builder = new AlertDialog.Builder(
                         gateFragment.getParentActivity(), gateFragment.getResourceProvider());
+                boolean isChannel = ChatObject.isChannel(gateChat);
+                String peerType = isChannel ? "القناة" : "المجموعة";
                 if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
-                    builder.setTitle("🚫 محظورة");
-                    builder.setMessage("هذه القناة تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
+                    builder.setTitle(isChannel ? "🚫 قناة محظورة" : "🚫 مجموعة محظورة");
+                    builder.setMessage("هذه " + peerType + " تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
                 } else if (gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
                     builder.setTitle("⚠️ بانتظار مراجعة");
-                    builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\nالقناة مقفلة احترازياً حتى إعادة الفحص — اضغط «افحص القناة يدوياً» للبدء.");
+                    builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\n" + peerType + " مقفلة احترازياً حتى إعادة الفحص — اضغط «افحص " + peerType + " يدوياً» للبدء.");
                 } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
                     builder.setTitle("📡 لا اتصال — الحكم السابق منتهي");
                     builder.setMessage("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا — لا يوجد فحص تلقائي.");
                 } else {
-                    builder.setTitle("🔒 غير مفحوصة");
-                    builder.setMessage("لم يتم التحقق من هذه القناة بعد، ولا يمكن فتحها قبل فحص الذكاء الاصطناعي.\nاضغط «افحص القناة يدوياً» للبدء — لا يوجد فحص تلقائي.");
+                    builder.setTitle(isChannel ? "🔒 قناة غير مفحوصة" : "🔒 مجموعة غير مفحوصة");
+                    builder.setMessage("لم يتم التحقق من هذه " + peerType + " بعد، ولا يمكن فتحها قبل فحص الذكاء الاصطناعي.\nاضغط «افحص " + peerType + " يدوياً» للبدء — لا يوجد فحص تلقائي.");
                 }
-                builder.setPositiveButton("افحص القناة يدوياً", (dialog, which) -> {
+                builder.setPositiveButton("افحص " + peerType + " يدوياً", (dialog, which) -> {
                     try {
                         PuregramScanUIHelper.startScan(gateFragment, gateChat);
+                    } catch (Exception e) {
+                        FileLog.e(e);
+                    }
+                });
+                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                gateFragment.showDialog(builder.create());
+            } catch (Exception e) {
+                FileLog.e(e);
+            }
+        });
+    }
+
+    public static void showPuregramGateDialog(BaseFragment fragment, TLRPC.User bot,
+                                             ChannelAccessGate.Verdict verdict) {
+        if (fragment == null || bot == null) {
+            return;
+        }
+        final TLRPC.User gateBot = bot;
+        final ChannelAccessGate.Verdict gateVerdict = verdict;
+        final BaseFragment gateFragment = fragment;
+        AndroidUtilities.runOnUIThread(() -> {
+            try {
+                if (gateFragment.getParentActivity() == null) {
+                    return;
+                }
+                AlertDialog.Builder builder = new AlertDialog.Builder(
+                        gateFragment.getParentActivity(), gateFragment.getResourceProvider());
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
+                    builder.setTitle("🚫 بوت محظور");
+                    builder.setMessage("هذا البوت يخالف معايير النقاء العائلي ولا يمكن فتحه.\nيمكنك طلب فحص جديد بالذكاء الاصطناعي عبر الزر أدناه.");
+                } else if (gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                    builder.setTitle("⚠️ بوت قيد المراجعة");
+                    builder.setMessage("نتيجة فحص البوت غير حاسمة وتحتاج مراجعة.\nالبوت مقفل احترازياً — اضغط «افحص البوت بالذكاء الاصطناعي» للبدء.");
+                } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
+                    builder.setTitle("📡 تعذر الاتصال بالخادم");
+                    builder.setMessage("تعذّر الوصول إلى السحابة للتحقق من البوت.\nأعد المحاولة عند توفر الاتصال.");
+                } else {
+                    builder.setTitle("🔒 بوت غير مفحوص");
+                    builder.setMessage("هذا البوت لم يتم التحقق منه بعد، ولا يمكن استخدامه قبل فحص الذكاء الاصطناعي.\nاضغط «افحص البوت بالذكاء الاصطناعي» للبدء.");
+                }
+                builder.setPositiveButton("افحص البوت بالذكاء الاصطناعي", (dialog, which) -> {
+                    try {
+                        PuregramScanUIHelper.startScan(gateFragment, gateBot);
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
@@ -22940,6 +22985,94 @@ public class MessagesController extends BaseController implements NotificationCe
             // no network) before falling through to the normal open paths below.
             if (isLinkedChatBlocked(chat)) {
                 showPuregramGateDialog(fragment, chat, ChannelAccessGate.Verdict.BLOCKED);
+                return false;
+            }
+        }
+        // Puregram pre-open gate for Bots (fail-closed, manual-scan-only).
+        if (user != null && ChannelAccessGate.isBotInScope(user)) {
+            long botId = ChannelAccessGate.canonicalIdForBot(user);
+            ChannelAccessGate.Verdict verdict = ChannelAccessGate.decideBot(botId, user.username, user);
+            if (verdict == ChannelAccessGate.Verdict.BLOCKED || verdict == ChannelAccessGate.Verdict.REVIEW) {
+                showPuregramGateDialog(fragment, user, verdict);
+                return false;
+            }
+            if (verdict == ChannelAccessGate.Verdict.UNKNOWN) {
+                if (pendingGatePresent.putIfAbsent(botId, Boolean.TRUE) != null) {
+                    return false;
+                }
+                final Bundle bundleCopy = new Bundle(bundle);
+                final long gateId = botId;
+                final String gateUsername = user.username;
+                final TLRPC.User gateUser = user;
+                CloudChannelSaver.queryWithTtl(gateId, gateUsername, new CloudFetchCallback() {
+                    @Override
+                    public void onResult(ChannelStatus status, String liveReason) {
+                        pendingGatePresent.remove(gateId);
+                        if (status == ChannelStatus.ALLOWED) {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try {
+                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                } catch (Exception e) {
+                                    FileLog.e(e);
+                                }
+                            });
+                        } else {
+                            final ChannelAccessGate.Verdict liveVerdict =
+                                    status == ChannelStatus.BLOCKED ? ChannelAccessGate.Verdict.BLOCKED
+                                            : status == ChannelStatus.REVIEW ? ChannelAccessGate.Verdict.REVIEW
+                                            : ChannelAccessGate.Verdict.UNKNOWN;
+                            AndroidUtilities.runOnUIThread(() -> {
+                                TLRPC.User latest = getUser(bundleCopy.getLong("user_id", 0));
+                                showPuregramGateDialog(fragment, latest != null ? latest : gateUser, liveVerdict);
+                            });
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        pendingGatePresent.remove(gateId);
+                        AndroidUtilities.runOnUIThread(() ->
+                                showPuregramGateDialog(fragment, gateUser, ChannelAccessGate.Verdict.SYNCING));
+                    }
+                });
+                return false;
+            }
+            if (verdict == ChannelAccessGate.Verdict.SYNCING) {
+                if (pendingGatePresent.putIfAbsent(botId, Boolean.TRUE) != null) {
+                    return false;
+                }
+                final Bundle bundleCopy = new Bundle(bundle);
+                final long gateId = botId;
+                final String gateUsername = user.username;
+                final TLRPC.User gateUser = user;
+                ChannelAccessGate.queryLive(gateId, gateUsername, new CloudFetchCallback() {
+                    @Override
+                    public void onResult(ChannelStatus status, String liveReason) {
+                        pendingGatePresent.remove(gateId);
+                        if (status == ChannelStatus.ALLOWED) {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                try {
+                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                } catch (Exception e) {
+                                    FileLog.e(e);
+                                }
+                            });
+                        } else {
+                            AndroidUtilities.runOnUIThread(() -> {
+                                TLRPC.User latest = getUser(bundleCopy.getLong("user_id", 0));
+                                showPuregramGateDialog(fragment, latest != null ? latest : gateUser,
+                                        status == ChannelStatus.REVIEW ? ChannelAccessGate.Verdict.REVIEW : ChannelAccessGate.Verdict.BLOCKED);
+                            });
+                        }
+                    }
+
+                    @Override
+                    public void onError(String error) {
+                        pendingGatePresent.remove(gateId);
+                        AndroidUtilities.runOnUIThread(() ->
+                                showPuregramGateDialog(fragment, gateUser, ChannelAccessGate.Verdict.SYNCING));
+                    }
+                });
                 return false;
             }
         }

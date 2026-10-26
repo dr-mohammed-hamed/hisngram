@@ -81,6 +81,34 @@ public class CloudChannelSaver {
         }
     }
 
+    public static void saveToCloud(TLRPC.User user, ChannelScanResult result, CloudSaveCallback callback) {
+        if (user == null || result == null || result.hasError()) {
+            if (callback != null) {
+                callback.onError("بيانات البوت أو نتيجة الفحص غير متوفرة.");
+            }
+            return;
+        }
+
+        long botId = user.id;
+        if (result.isFailClosedReview()) {
+            ContentGuardManager.getInstance().markReview(botId, user.username);
+        } else {
+            boolean allowed = !result.shouldBan;
+            ContentGuardManager.getInstance().updateCacheAfterScan(botId, user.username, allowed);
+        }
+
+        ICloudStorageDriver driver = getActiveDriver();
+        String classification = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
+        PuregramLog.d("CLOUD_SAVE", "Dispatching bot scan result to cloud driver: " + (driver != null ? driver.getProviderName() : "none") + " (botId=" + botId + ", classification=" + classification + ", confidence=" + result.confidence + "%)");
+        if (driver != null && driver.isConfigured()) {
+            driver.saveScanResult(botId, user.username, result, callback);
+        } else {
+            if (callback != null) {
+                callback.onSuccess();
+            }
+        }
+    }
+
     public static void queryFromCloud(long canonicalId, String username, CloudFetchCallback callback) {
         ICloudStorageDriver driver = getActiveDriver();
         if (driver != null && driver.isConfigured()) {

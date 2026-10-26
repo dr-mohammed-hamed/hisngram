@@ -1,3 +1,17 @@
+-- Centralized Channel Verdicts (New LLM Inspection Pipeline)
+CREATE TABLE IF NOT EXISTS ChannelVerdicts (
+    channel_id TEXT PRIMARY KEY,
+    username TEXT,
+    verdict TEXT NOT NULL,
+    reason TEXT,
+    confidence INTEGER,
+    details TEXT,
+    scanned_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_verdicts_username ON ChannelVerdicts(username);
+
+-- Preserved Legacy Table (Backward Compatibility for existing /channels queries)
 CREATE TABLE IF NOT EXISTS channels (
     channel_id INTEGER PRIMARY KEY,
     username TEXT,

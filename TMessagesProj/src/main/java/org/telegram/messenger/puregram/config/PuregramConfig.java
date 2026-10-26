@@ -62,12 +62,20 @@ public final class PuregramConfig {
         prefs.edit().putString(PuregramConstants.KEY_AI_PROVIDER, provider).apply();
     }
 
-    public String getGeminiApiKey() {
-        String key = prefs.getString(PuregramConstants.KEY_AI_API_KEY, "");
-        if (TextUtils.isEmpty(key)) {
-            return !TextUtils.isEmpty(BuildVars.GEMINI_API_KEY) ? BuildVars.GEMINI_API_KEY : "";
+    public String getSharedSecret() {
+        String secret = prefs.getString("puregram_shared_secret", "");
+        if (TextUtils.isEmpty(secret)) {
+            return !TextUtils.isEmpty(BuildVars.PUREGRAM_SHARED_SECRET) ? BuildVars.PUREGRAM_SHARED_SECRET : "";
         }
-        return key;
+        return secret;
+    }
+
+    public void setSharedSecret(String secret) {
+        prefs.edit().putString("puregram_shared_secret", secret != null ? secret.trim() : "").apply();
+    }
+
+    public String getGeminiApiKey() {
+        return prefs.getString(PuregramConstants.KEY_AI_API_KEY, "");
     }
 
     public String getAIApiKey() {
@@ -87,11 +95,7 @@ public final class PuregramConfig {
     }
 
     public String getGroqApiKey() {
-        String key = prefs.getString("groq_api_key", "");
-        if (TextUtils.isEmpty(key)) {
-            return !TextUtils.isEmpty(BuildVars.GROQ_API_KEY) ? BuildVars.GROQ_API_KEY : "";
-        }
-        return key;
+        return prefs.getString("groq_api_key", "");
     }
 
     public void setGroqApiKey(String key) {
@@ -145,11 +149,7 @@ public final class PuregramConfig {
     }
 
     public String getSupabaseUrl() {
-        String url = prefs.getString("supabase_url", "");
-        if (TextUtils.isEmpty(url)) {
-            return !TextUtils.isEmpty(BuildVars.SUPABASE_URL) ? BuildVars.SUPABASE_URL : "";
-        }
-        return url;
+        return prefs.getString("supabase_url", "");
     }
 
     public void setSupabaseUrl(String url) {
@@ -157,11 +157,7 @@ public final class PuregramConfig {
     }
 
     public String getSupabaseKey() {
-        String key = prefs.getString("supabase_key", "");
-        if (TextUtils.isEmpty(key)) {
-            return !TextUtils.isEmpty(BuildVars.SUPABASE_KEY) ? BuildVars.SUPABASE_KEY : "";
-        }
-        return key;
+        return prefs.getString("supabase_key", "");
     }
 
     public void setSupabaseKey(String key) {

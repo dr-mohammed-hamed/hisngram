@@ -2798,14 +2798,25 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
             dialog_id = userId;
+            if (currentUser != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isBotInScope(currentUser)) {
+                long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.canonicalIdForBot(currentUser);
+                org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(canonical, currentUser.username, currentUser);
+                if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                    gateLocked = true;
+                    gateCanonicalId = canonical;
+                }
+            }
             botUser = arguments.getString("botUser");
-            if (inlineQuery != null) {
-                getMessagesController().sendBotStart(currentUser, inlineQuery);
-            } else if (premiumInvoiceBot && !TextUtils.isEmpty(botUser)) {
-                getMessagesController().sendBotStart(currentUser, botUser);
+            if (!gateLocked) {
+                if (inlineQuery != null) {
+                    getMessagesController().sendBotStart(currentUser, inlineQuery);
+                } else if (premiumInvoiceBot && !TextUtils.isEmpty(botUser)) {
+                    getMessagesController().sendBotStart(currentUser, botUser);
 
-                botUser = null;
-                premiumInvoiceBot = false;
+                    botUser = null;
+                    premiumInvoiceBot = false;
+                }
             }
             hasQuickReplies = false;
             if (currentUser != null && chatMode == 0 && !currentUser.bot) {
@@ -3344,6 +3355,10 @@ public class ChatActivity extends BaseFragment implements
                     inScope = true;
                     openId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
                     openUsername = currentChat.username;
+                } else if (currentUser != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isBotInScope(currentUser)) {
+                    inScope = true;
+                    openId = org.telegram.messenger.puregram.guard.ChannelAccessGate.canonicalIdForBot(currentUser);
+                    openUsername = currentUser.username;
                 }
             } catch (Exception ignored) {
                 return;
@@ -3352,8 +3367,10 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             try {
-                if (org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername, currentChat)
-                        == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict v = currentChat != null
+                        ? org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(changedId, openUsername, currentChat)
+                        : org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(changedId, openUsername, currentUser);
+                if (v == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                     return;
                 }
             } catch (Exception ignored) {
@@ -3366,9 +3383,13 @@ public class ChatActivity extends BaseFragment implements
                 }
                 // Re-resolve on the UI thread: skip if the user already navigated away.
                 try {
-                    if (currentChat == null
-                            || !org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)
-                            || org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat)) != ejectId) {
+                    boolean match = false;
+                    if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
+                        match = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat)) == ejectId;
+                    } else if (currentUser != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isBotInScope(currentUser)) {
+                        match = org.telegram.messenger.puregram.guard.ChannelAccessGate.canonicalIdForBot(currentUser) == ejectId;
+                    }
+                    if (!match) {
                         return;
                     }
                 } catch (Exception ignored) {
@@ -3387,8 +3408,13 @@ public class ChatActivity extends BaseFragment implements
                 AndroidUtilities.runOnUIThread(() -> {
                     if (gateView != null) {
                         try {
-                            String u = currentChat != null ? currentChat.username : null;
-                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
+                            if (currentChat != null) {
+                                String u = currentChat.username;
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
+                            } else if (currentUser != null && currentUser.bot) {
+                                String u = currentUser.username;
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, u, currentUser));
+                            }
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);
                         }
@@ -3403,7 +3429,7 @@ public class ChatActivity extends BaseFragment implements
                 return;
             }
             gateLocked = false;
-            org.telegram.messenger.puregram.util.PuregramLog.d("UI_REACTION", "ChatActivity UNLOCKING gate view for channel: " + unlockId);
+            org.telegram.messenger.puregram.util.PuregramLog.d("UI_REACTION", "ChatActivity UNLOCKING gate view for channel/bot: " + unlockId);
             if (gateView != null) {
                 gateView.setScanning(false);
                 AndroidUtilities.removeFromParent(gateView);
@@ -3416,6 +3442,8 @@ public class ChatActivity extends BaseFragment implements
             firstLoadMessages();
             if (currentChat != null) {
                 getMessagesController().loadFullChat(currentChat.id, 0, true);
+            } else if (currentUser != null) {
+                getMessagesController().loadFullUser(currentUser, classGuid, true);
             }
         });
     }
@@ -3430,14 +3458,16 @@ public class ChatActivity extends BaseFragment implements
         if (gateView == null) {
             gateView = new org.telegram.messenger.puregram.ui.PuregramGateView(getContext());
             gateView.setOnScanClickListener(v -> {
-                if (currentChat == null || gateView == null) {
+                if (gateView == null) {
                     return;
                 }
-                gateView.setScanning(true);
-                org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentChat);
-                // Scan dialog completion posts puregramVerdictChanged on success,
-                // which drives onPuregramVerdictChanged auto-unlock. Reset the
-                // button state on a timeout in case the scan is cancelled.
+                if (currentChat != null) {
+                    gateView.setScanning(true);
+                    org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentChat);
+                } else if (currentUser != null && currentUser.bot) {
+                    gateView.setScanning(true);
+                    org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentUser);
+                }
                 AndroidUtilities.runOnUIThread(() -> {
                     if (gateView != null && gateLocked) {
                         gateView.setScanning(false);
@@ -3448,8 +3478,10 @@ public class ChatActivity extends BaseFragment implements
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
-            // Verdict-driven copy (REVIEW shows the golden review lock, BLOCKED the
-            // red copy); behavior for BLOCKED/UNKNOWN/SYNCING is unchanged.
+            gateView.setVerdict(verdict);
+        } else if (currentUser != null && currentUser.bot) {
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, currentUser.username, currentUser);
             gateView.setVerdict(verdict);
         } else {
             gateView.setVerdictText(false);

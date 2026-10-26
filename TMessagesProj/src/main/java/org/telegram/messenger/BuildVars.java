@@ -43,11 +43,8 @@ public class BuildVars {
     // works only on official app ids, disable on your forks
     public static boolean SUPPORTS_PASSKEYS = false;
 
-    // Puregram Content Guard & AI Credentials
-    public static String SUPABASE_URL = BuildConfig.SUPABASE_URL;
-    public static String SUPABASE_KEY = BuildConfig.SUPABASE_KEY;
-    public static String GEMINI_API_KEY = BuildConfig.GEMINI_API_KEY;
-    public static String GROQ_API_KEY = BuildConfig.GROQ_API_KEY;
+    // Puregram Content Guard Central Gateway
+    public static String PUREGRAM_SHARED_SECRET = BuildConfig.PUREGRAM_SHARED_SECRET;
 
     static {
         if (ApplicationLoader.applicationContext != null) {

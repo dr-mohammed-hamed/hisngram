@@ -1,0 +1,59 @@
+/**
+ * Puregram Guard API — Shared Types and Interfaces
+ */
+
+export interface D1Database {
+  prepare(query: string): D1PreparedStatement;
+  batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
+  exec(query: string): Promise<D1ExecResult>;
+}
+
+export interface D1PreparedStatement {
+  bind(...values: unknown[]): D1PreparedStatement;
+  first<T = unknown>(colName?: string): Promise<T | null>;
+  run<T = unknown>(): Promise<D1Result<T>>;
+  all<T = unknown>(): Promise<D1Result<T>>;
+}
+
+export interface D1Result<T = unknown> {
+  results?: T[];
+  success: boolean;
+  error?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface D1ExecResult {
+  count: number;
+  duration: number;
+}
+
+export interface Env {
+  DB: D1Database;
+  APP_SHARED_SECRET?: string;
+  GROQ_API_KEY?: string;
+  GEMINI_API_KEY?: string;
+  OPENROUTER_API_KEY?: string;
+}
+
+export interface ScanPayload {
+  channelId: string;
+  title: string;
+  username?: string;
+  description?: string;
+  messages: string[];
+  imageBase64?: string; // Avatar or sample media JPEG Base64
+  imageMimeType?: string;
+}
+
+export interface ScanVerdict {
+  shouldBan: boolean;
+  reason: string;
+  confidence: number;
+  details: string;
+  detectedContent: string[];
+}
+
+export interface ILLMProvider {
+  name: string;
+  scan(payload: ScanPayload, env: Env): Promise<ScanVerdict>;
+}

@@ -125,8 +125,15 @@ public final class PuregramScanUIHelper {
         layout.addView(progressDetails);
         layout.addView(dhikrText);
 
+        final boolean[] isCancelled = new boolean[]{false};
+        final CountDownTimer[] timerHolder = new CountDownTimer[1];
+
         builder.setView(layout);
         builder.setNegativeButton("إلغاء", (dialog, which) -> {
+            isCancelled[0] = true;
+            if (timerHolder[0] != null) {
+                timerHolder[0].cancel();
+            }
             ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
         });
         AlertDialog progressDialog = builder.create();
@@ -134,9 +141,6 @@ public final class PuregramScanUIHelper {
         progressDialog.show();
 
         AIChannelAnalyzer analyzer = new AIChannelAnalyzer();
-        // Watchdog must cover the whole fallback chain: 3 configured drivers' worst-case
-        // connect+read timeouts (~170s) exceed a fixed 60s, which released isScanning
-        // mid-flight and allowed duplicate scans before the verdict arrived.
         final int watchdogMs = 60000 * Math.max(1, analyzer.getConfiguredDriverCount());
         CountDownTimer timer = new CountDownTimer(watchdogMs, 1000) {
             @Override
@@ -150,6 +154,7 @@ public final class PuregramScanUIHelper {
                 } catch (Exception ignored) {}
             }
         };
+        timerHolder[0] = timer;
         timer.start();
 
         analyzer.analyzeChannel(chat, new AIAnalysisCallback() {
@@ -158,6 +163,9 @@ public final class PuregramScanUIHelper {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
                 PuregramLog.d("AI_VERDICT", "AI verdict received for canonicalId=" + canonicalId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", failClosedReview=" + result.isFailClosedReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
                     try {
                         timer.cancel();
                         progressDialog.dismiss();
@@ -172,6 +180,9 @@ public final class PuregramScanUIHelper {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
                 PuregramLog.e("AI_ERROR", "AI scan error for canonicalId=" + canonicalId + ": " + error);
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
                     try {
                         timer.cancel();
                         progressDialog.dismiss();
@@ -190,6 +201,9 @@ public final class PuregramScanUIHelper {
             @Override
             public void onProgress(int messagesDownloaded, int totalMessages, int photosDownloaded, int totalPhotos, String status) {
                 AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
                     if (status != null) {
                         statusText.setText(status);
                     }
@@ -370,5 +384,214 @@ public final class PuregramScanUIHelper {
             alertLayout.setOnClickListener(v -> startScan(fragment, chat));
             contentView.addView(alertLayout, 0, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP, 0, 0, 0, 0));
         }
+    }
+
+    public static void startScan(@NonNull BaseFragment fragment, @NonNull TLRPC.User bot) {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null || bot == null) return;
+
+        final long botId = bot.id;
+        if (TelegramNativeGuardHelper.isNativeViolation(bot)) {
+            PuregramLog.d("SCAN_START", "Bot has Telegram Native Violation: botId=" + botId + ", skipping AI scan.");
+            ChannelScanResult nativeResult = TelegramNativeGuardHelper.buildNativeBanResult(bot);
+            if (ContentGuardManager.getInstance().getChannelStatus(botId, bot.username) != ChannelStatus.BLOCKED) {
+                CloudChannelSaver.saveToCloud(bot, nativeResult, null);
+            }
+            showScanResultDialog(fragment, bot, nativeResult);
+            return;
+        }
+
+        if (ContentGuardManager.getInstance().getChannelStatus(botId, bot.username) == ChannelStatus.UNKNOWN
+                && TelegramNativeGuardHelper.isKeywordSuspicious(bot)) {
+            PuregramLog.d("SCAN_START", "Explicit keyword hit on bot title/username: botId=" + botId + ", routing to REVIEW without AI scan.");
+            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(bot);
+            CloudChannelSaver.saveToCloud(bot, keywordResult, null);
+            showScanResultDialog(fragment, bot, keywordResult);
+            return;
+        }
+
+        if (ContentGuardManager.getInstance().isScanning(botId)) {
+            return;
+        }
+
+        PuregramLog.d("SCAN_START", "Initiating AI bot scan: id=" + bot.id + " (@" + bot.username + ")");
+        ContentGuardManager.getInstance().registerScanningChannel(botId);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
+        builder.setTitle("جاري فحص البوت...");
+
+        LinearLayout layout = new LinearLayout(activity);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(AndroidUtilities.dp(20), AndroidUtilities.dp(20), AndroidUtilities.dp(20), AndroidUtilities.dp(20));
+        layout.setGravity(Gravity.CENTER);
+
+        ProgressBar progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setIndeterminate(false);
+        progressBar.setMax(100);
+        progressBar.setProgress(0);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        progressParams.setMargins(0, 0, 0, AndroidUtilities.dp(12));
+        progressBar.setLayoutParams(progressParams);
+
+        TextView statusText = new TextView(activity);
+        statusText.setText("📡 جاري بدء فحص البوت...");
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        statusText.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+
+        TextView progressDetails = new TextView(activity);
+        progressDetails.setText("🤖 فحص الأوامر والوصف...");
+        progressDetails.setGravity(Gravity.CENTER);
+        progressDetails.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        progressDetails.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        progressDetails.setPadding(0, AndroidUtilities.dp(6), 0, AndroidUtilities.dp(12));
+
+        TextView dhikrText = new TextView(activity);
+        dhikrText.setText(PuregramConstants.DHIKR_TEXT);
+        dhikrText.setGravity(Gravity.CENTER);
+        dhikrText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
+        dhikrText.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        dhikrText.setPadding(0, AndroidUtilities.dp(10), 0, 0);
+
+        layout.addView(progressBar);
+        layout.addView(statusText);
+        layout.addView(progressDetails);
+        layout.addView(dhikrText);
+
+        final boolean[] isCancelled = new boolean[]{false};
+        final CountDownTimer[] timerHolder = new CountDownTimer[1];
+
+        builder.setView(layout);
+        builder.setNegativeButton("إلغاء", (dialog, which) -> {
+            isCancelled[0] = true;
+            if (timerHolder[0] != null) {
+                timerHolder[0].cancel();
+            }
+            ContentGuardManager.getInstance().unregisterScanningChannel(botId);
+        });
+        AlertDialog progressDialog = builder.create();
+        progressDialog.setCancelable(false);
+        progressDialog.show();
+
+        AIChannelAnalyzer analyzer = new AIChannelAnalyzer();
+        final int watchdogMs = 60000 * Math.max(1, analyzer.getConfiguredDriverCount());
+
+        CountDownTimer timer = new CountDownTimer(watchdogMs, 1000) {
+            @Override
+            public void onTick(long millisUntilFinished) {}
+
+            @Override
+            public void onFinish() {
+                try {
+                    ContentGuardManager.getInstance().unregisterScanningChannel(botId);
+                    progressDialog.dismiss();
+                } catch (Exception ignored) {}
+            }
+        };
+        timerHolder[0] = timer;
+        timer.start();
+
+        analyzer.analyzeBot(bot, new AIAnalysisCallback() {
+            @Override
+            public void onSuccess(ChannelScanResult result) {
+                ContentGuardManager.getInstance().unregisterScanningChannel(botId);
+                PuregramLog.d("AI_VERDICT", "AI bot verdict received for botId=" + botId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", failClosedReview=" + result.isFailClosedReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
+                    try {
+                        timer.cancel();
+                        progressDialog.dismiss();
+                    } catch (Exception ignored) {}
+                    showScanResultDialog(fragment, bot, result);
+                    CloudChannelSaver.saveToCloud(bot, result, null);
+                });
+            }
+
+            @Override
+            public void onError(String error) {
+                ContentGuardManager.getInstance().unregisterScanningChannel(botId);
+                PuregramLog.e("AI_ERROR", "AI bot scan error for botId=" + botId + ": " + error);
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
+                    try {
+                        timer.cancel();
+                        progressDialog.dismiss();
+                    } catch (Exception ignored) {}
+                    AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
+                    errorBuilder.setTitle("خطأ في فحص البوت");
+                    errorBuilder.setMessage(error);
+                    errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
+                        startScan(fragment, bot);
+                    });
+                    errorBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+                    fragment.showDialog(errorBuilder.create());
+                });
+            }
+        }, new AIProgressCallback() {
+            @Override
+            public void onProgress(int messagesDownloaded, int totalMessages, int photosDownloaded, int totalPhotos, String status) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (isCancelled[0]) {
+                        return;
+                    }
+                    if (status != null) {
+                        statusText.setText(status);
+                    }
+                });
+            }
+        });
+    }
+
+    public static void showScanResultDialog(BaseFragment fragment, TLRPC.User bot, ChannelScanResult result) {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null || bot == null || result == null) return;
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
+
+        if (result.isBanned()) {
+            builder.setTitle("🚫 تم حظر البوت");
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
+                    + "\n\n⚠️ هذا البوت يخالف معايير النقاء العائلي ولا يمكن استخدامه.");
+            builder.setPositiveButton("إعادة الفحص", (dialog, which) -> {
+                startScan(fragment, bot);
+            });
+            builder.setNegativeButton("إغلاق", null);
+        } else if (result.isFailClosedReview()) {
+            builder.setTitle("⏳ البوت قيد المراجعة");
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
+                    + "\n\nالحكم غير حاسم — يبقى البوت مقفلاً حتى إعادة الفحص.");
+            builder.setPositiveButton("إعادة الفحص", (dialog, which) -> {
+                startScan(fragment, bot);
+            });
+            builder.setNegativeButton("رجوع", null);
+        } else {
+            builder.setTitle("✅ البوت آمن ومقبول");
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
+            builder.setPositiveButton("محادثة البوت", (dialog, which) -> {
+                MessagesController mc = MessagesController.getInstance(fragment.getCurrentAccount());
+                if (mc != null) {
+                    if (mc.dialogMessage != null) {
+                        mc.dialogMessage.remove(bot.id);
+                    }
+                    int classGuid = ConnectionsManager.generateClassGuid();
+                    mc.loadMessages(bot.id, 0, true, 30, 0, 0, true, 0, classGuid, 2, 0, 0, 0, 0, 0, false);
+                    mc.loadFullUser(bot, classGuid, true);
+                }
+                if (!(fragment instanceof ChatActivity)) {
+                    Bundle args = new Bundle();
+                    args.putLong("user_id", bot.id);
+                    fragment.presentFragment(new ChatActivity(args));
+                }
+            });
+            builder.setNegativeButton("إغلاق", null);
+        }
+        fragment.showDialog(builder.create());
     }
 }

@@ -190,4 +190,127 @@ public final class TelegramNativeGuardHelper {
         }
         return result;
     }
+
+    public static boolean isNativeViolation(TLRPC.User user) {
+        if (user == null) {
+            return false;
+        }
+        if (user.scam || user.fake) {
+            return true;
+        }
+        if (user.restriction_reason != null && !user.restriction_reason.isEmpty()) {
+            for (int i = 0; i < user.restriction_reason.size(); i++) {
+                TLRPC.RestrictionReason r = user.restriction_reason.get(i);
+                if (r == null || r.reason == null) {
+                    continue;
+                }
+                String reasonLower = r.reason.toLowerCase();
+                if (reasonLower.contains("copyright") || reasonLower.contains("local-laws")) {
+                    continue;
+                }
+                if (reasonLower.contains("sensitive") ||
+                    reasonLower.contains("porn") ||
+                    reasonLower.contains("porno") ||
+                    reasonLower.contains("nsfw") ||
+                    reasonLower.contains("adult")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    public static ChannelScanResult buildNativeBanResult(TLRPC.User user) {
+        ChannelScanResult result = new ChannelScanResult();
+        result.shouldBan = true;
+        result.confidence = 100;
+        result.provider = "Telegram-Native";
+
+        if (user == null) {
+            result.reason = "محتوى مقيد من قبل تيليجرام";
+            return result;
+        }
+
+        String detailsText = "";
+        String matchedAdultReason = null;
+        if (user.restriction_reason != null && !user.restriction_reason.isEmpty()) {
+            for (int i = 0; i < user.restriction_reason.size(); i++) {
+                TLRPC.RestrictionReason r = user.restriction_reason.get(i);
+                if (r == null || r.reason == null) continue;
+                String reasonLower = r.reason.toLowerCase();
+                if (reasonLower.contains("copyright") || reasonLower.contains("local-laws")) continue;
+                if (reasonLower.contains("sensitive") ||
+                    reasonLower.contains("porn") ||
+                    reasonLower.contains("porno") ||
+                    reasonLower.contains("nsfw") ||
+                    reasonLower.contains("adult")) {
+                    matchedAdultReason = r.reason;
+                    if (r.text != null && !r.text.isEmpty()) {
+                        detailsText = r.text;
+                    }
+                    break;
+                }
+            }
+        }
+
+        if (user.scam) {
+            result.reason = "تم تصنيف الحساب كاحتيال من قبل تيليجرام (Scam)";
+            result.detectedContent.add("scam");
+        } else if (user.fake) {
+            result.reason = "تم تصنيف الحساب كحساب مزيف أو منتحل من قبل تيليجرام (Fake)";
+            result.detectedContent.add("fake");
+        } else if (matchedAdultReason != null) {
+            result.reason = "محتوى غير لائق / حساس للبالغين (+18) مقيد من قبل تيليجرام";
+            result.detectedContent.add(matchedAdultReason);
+        } else {
+            result.reason = "محتوى مقيد من قبل تيليجرام";
+            result.detectedContent.add("native_restriction");
+        }
+
+        result.details = detailsText;
+        return result;
+    }
+
+    public static void autoBanBotAndSyncCloud(TLRPC.User user) {
+        if (user == null) {
+            return;
+        }
+        long botId = user.id;
+        PuregramLog.d("NATIVE_GUARD", "Auto-banning bot due to native Telegram violation: botId=" + botId
+                + ", username=" + user.username + ", scam=" + user.scam + ", fake=" + user.fake);
+        ChannelScanResult banResult = buildNativeBanResult(user);
+        CloudChannelSaver.saveToCloud(user, banResult, null);
+    }
+
+    public static boolean isKeywordSuspicious(TLRPC.User user) {
+        if (user == null) {
+            return false;
+        }
+        String firstName = user.first_name != null ? user.first_name.toLowerCase() : "";
+        String lastName = user.last_name != null ? user.last_name.toLowerCase() : "";
+        String username = user.username != null ? user.username.toLowerCase() : "";
+        String combined = firstName + " " + lastName + " " + username;
+        if (LATIN_EXPLICIT_PATTERN.matcher(combined).find()) {
+            return true;
+        }
+        for (String token : ARABIC_EXPLICIT_TOKENS) {
+            if (combined.contains(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static ChannelScanResult buildKeywordReviewResult(TLRPC.User user) {
+        ChannelScanResult result = new ChannelScanResult();
+        result.shouldBan = true;
+        result.confidence = 60;
+        result.provider = "Puregram-Heuristic";
+        result.reason = "اسم أو معرف البوت يتضمن مصطلحات إباحية صريحة — قيد المراجعة";
+        result.details = "Keyword heuristic (curated word-boundary list) matched the bot title/username.";
+        if (user != null && user.username != null && !user.username.isEmpty()) {
+            result.detectedContent.add("@" + user.username);
+        }
+        return result;
+    }
 }

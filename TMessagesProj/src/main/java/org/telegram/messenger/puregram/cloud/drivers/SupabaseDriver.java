@@ -52,6 +52,17 @@ public class SupabaseDriver implements ICloudStorageDriver {
             if (callback != null) callback.onError("بيانات القناة أو الفحص غير صالحة.");
             return;
         }
+        long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        String username = chat.username != null ? chat.username : "";
+        saveScanResult(channelId, username, result, callback);
+    }
+
+    @Override
+    public void saveScanResult(long channelId, String username, ChannelScanResult result, CloudSaveCallback callback) {
+        if (result == null || result.hasError()) {
+            if (callback != null) callback.onError("نتيجة الفحص غير صالحة.");
+            return;
+        }
 
         if (!isConfigured()) {
             if (callback != null) callback.onError("إعدادات Supabase غير مهيأة.");
@@ -60,9 +71,8 @@ public class SupabaseDriver implements ICloudStorageDriver {
 
         executor.execute(() -> {
             try {
-                long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
                 String status = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
-                String username = chat.username != null ? chat.username : "";
+                String uName = username != null ? username : "";
 
                 String supabaseUrl = PuregramConfig.getInstance().getSupabaseUrl().replaceAll("/+$", "");
                 String supabaseKey = PuregramConfig.getInstance().getSupabaseKey();

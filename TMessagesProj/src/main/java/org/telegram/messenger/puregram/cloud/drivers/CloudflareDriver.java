@@ -73,14 +73,24 @@ public class CloudflareDriver implements ICloudStorageDriver {
             if (callback != null) callback.onError("بيانات القناة أو الفحص غير صالحة.");
             return;
         }
+        long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        String username = chat.username != null ? chat.username : "";
+        saveScanResult(channelId, username, result, callback);
+    }
+
+    @Override
+    public void saveScanResult(long channelId, String username, ChannelScanResult result, CloudSaveCallback callback) {
+        if (result == null || result.hasError()) {
+            if (callback != null) callback.onError("نتيجة الفحص غير صالحة.");
+            return;
+        }
 
         executor.execute(() -> {
             HttpURLConnection conn = null;
             boolean fallbackAttempted = false;
             try {
-                long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
                 String status = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
-                String username = chat.username != null ? chat.username : "";
+                String uName = username != null ? username : "";
 
                 String baseUrl = getWorkerBaseUrl();
                 URL url = new URL(baseUrl + "/channels");
@@ -97,7 +107,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
 
                 JSONObject payload = new JSONObject();
                 payload.put("channel_id", channelId);
-                payload.put("username", username);
+                payload.put("username", uName);
                 payload.put("status", status);
                 payload.put("ban_reason", result.reason != null ? result.reason : "");
                 payload.put("confidence_score", result.confidence);
@@ -120,7 +130,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
                     fallbackAttempted = true;
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
-                        fallback.saveScanResult(chat, result, callback);
+                        fallback.saveScanResult(channelId, uName, result, callback);
                     } else {
                         if (callback != null) mainHandler.post(() -> callback.onError("Cloudflare HTTP " + code));
                     }
@@ -132,7 +142,7 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 if (!fallbackAttempted) {
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
-                        fallback.saveScanResult(chat, result, callback);
+                        fallback.saveScanResult(channelId, username != null ? username : "", result, callback);
                         return;
                     }
                 }

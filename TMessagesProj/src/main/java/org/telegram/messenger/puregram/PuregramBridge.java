@@ -34,17 +34,23 @@ public final class PuregramBridge {
         return org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel);
     }
 
-    // 1. تصفية الرسائل ومنع محتوى القنوات غير المعتمدة والرسائل المحولة
+    // 1. تصفية الرسائل ومنع محتوى القنوات والمجموعات والبوتات غير المعتمدة والرسائل المحولة
     public static void filterLoadedMessages(TLRPC.messages_Messages res, long dialogId) {
         if (res == null || res.messages == null) return;
-        if (dialogId >= 0 || dialogId > -1000000000000L) {
-            // Basic TL_chat scope or 1-1 / Saved Messages (dialogId >= 0):
-            // NEVER wipe chat messages — only sanitize forwards relayed from explicitly blocked/reviewed channel sources.
+        if (dialogId > 0) {
+            // Direct chat: if it's a Bot, enforce strict fail-closed gating
+            if (isBot(dialogId)) {
+                if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null)) {
+                    res.messages.clear();
+                    return;
+                }
+            }
+            // Regular user-to-user private chat: only sanitize forwards from blocked sources
             sanitizeForwardedFromBlocked(res);
             return;
         }
 
-        long canonicalId = toCanonicalDialogId(dialogId, true);
+        long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
         boolean allowed = ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
 
         if (!allowed) {
@@ -125,14 +131,31 @@ public final class PuregramBridge {
     public static boolean isMessageFromBlockedSource(MessageObject mo) {
         if (mo == null || mo.messageOwner == null) return false;
         long dialogId = mo.getDialogId();
-        if (dialogId <= -1000000000000L) {
-            long canonicalId = toCanonicalDialogId(dialogId, true);
+        if (dialogId > 0 && isBot(dialogId)) {
+            if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null)) {
+                if (!ContentGuardManager.isBypassModeForChannel(dialogId) && !ContentGuardManager.getInstance().isScanning(dialogId)) {
+                    return true;
+                }
+            }
+        } else if (dialogId < 0) {
+            long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
             if (isExplicitlyLocked(canonicalId, null) || !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null)) {
                 if (!ContentGuardManager.isBypassModeForChannel(canonicalId) && !ContentGuardManager.getInstance().isScanning(canonicalId)) {
                     return true;
                 }
             }
         }
+
+        // Check if message was sent by an unapproved bot inside groups
+        if (mo.messageOwner.from_id instanceof TLRPC.TL_peerUser) {
+            long fromUserId = mo.messageOwner.from_id.user_id;
+            if (isBot(fromUserId) && !ContentGuardManager.getInstance().isAccessAllowedBlocking(fromUserId, null)) {
+                if (!ContentGuardManager.isBypassModeForChannel(fromUserId) && !ContentGuardManager.getInstance().isScanning(fromUserId)) {
+                    return true;
+                }
+            }
+        }
+
         if (mo.messageOwner.fwd_from != null) {
             long channelId = 0;
             if (mo.messageOwner.fwd_from.from_id instanceof TLRPC.TL_peerChannel) {
@@ -167,16 +190,13 @@ public final class PuregramBridge {
             }
 
             long dialogId = mo.getDialogId();
-            if (dialogId < 0) {
-                if (dialogId > -1000000000000L) {
-                    // Basic TL_chat: block media ONLY on an explicit BLOCKED/REVIEW
-                    // verdict. UNKNOWN must pass so a cold start (empty RAM cache)
-                    // never locks media in every basic chat at once.
-                    long basicCanonical = toCanonicalDialogId(dialogId, false);
-                    return isExplicitlyLocked(basicCanonical, null);
+            if (dialogId > 0) {
+                if (isBot(dialogId)) {
+                    if (ContentGuardManager.isBypassModeForChannel(dialogId) || ContentGuardManager.getInstance().isScanning(dialogId)) return false;
+                    return !ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null);
                 }
-                long canonicalId = toCanonicalDialogId(dialogId, true);
-                // Channel-scoped bypass first (scan of THIS channel), global fallback inside.
+            } else if (dialogId < 0) {
+                long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
                 if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
                 return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
             }
@@ -184,16 +204,24 @@ public final class PuregramBridge {
             TLRPC.Chat chat = (TLRPC.Chat) parentObject;
             long canonicalId = toCanonicalDialogId(chat.id, ChatObject.isChannel(chat));
             if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
-            if (!ChatObject.isChannel(chat)) {
-                // Basic TL_chat object path: same explicit-only rule as above —
-                // UNKNOWN passes (cold-start safe), BLOCKED/REVIEW lock media.
-                return isExplicitlyLocked(canonicalId, chat.username);
-            }
             return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, chat.username);
+        } else if (parentObject instanceof TLRPC.User) {
+            TLRPC.User user = (TLRPC.User) parentObject;
+            if (user.bot) {
+                long botId = user.id;
+                if (ContentGuardManager.isBypassModeForChannel(botId) || ContentGuardManager.getInstance().isScanning(botId)) return false;
+                return !ContentGuardManager.getInstance().isAccessAllowedBlocking(botId, user.username);
+            }
         }
         // Channel id not knowable: legacy global fallback only.
         if (ContentGuardManager.isBypassMode()) return false;
         return false;
+    }
+
+    public static boolean shouldBlockInlineBot(long botId, String username) {
+        if (botId <= 0) return false;
+        if (ContentGuardManager.isBypassModeForChannel(botId) || ContentGuardManager.getInstance().isScanning(botId)) return false;
+        return !ContentGuardManager.getInstance().isAccessAllowedBlocking(botId, username);
     }
 
     /**

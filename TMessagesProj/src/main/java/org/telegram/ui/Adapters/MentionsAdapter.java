@@ -561,6 +561,16 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         contextUsernameReqid = 0;
         locationProvider.stop();
         if (user != null && user.bot && user.bot_inline_placeholder != null) {
+            if (org.telegram.messenger.puregram.PuregramBridge.shouldBlockInlineBot(user.id, user.username)) {
+                foundContextBot = null;
+                searchResultBotContextSwitch = null;
+                inlineMediaEnabled = true;
+                noUserName = true;
+                if (delegate != null) {
+                    delegate.onContextSearch(false);
+                }
+                return;
+            }
             foundContextBot = user;
             if (user != null && user.id != searchResultBotContextSwitchUserId) {
                 searchResultBotContextSwitch = null;
@@ -834,6 +844,12 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         }
         if (query == null || user == null) {
             searchingContextQuery = null;
+            return;
+        }
+        if (org.telegram.messenger.puregram.PuregramBridge.shouldBlockInlineBot(user.id, user.username)) {
+            if (delegate != null) {
+                delegate.onContextSearch(false);
+            }
             return;
         }
         if (user.bot_inline_geo && lastKnownLocation == null) {

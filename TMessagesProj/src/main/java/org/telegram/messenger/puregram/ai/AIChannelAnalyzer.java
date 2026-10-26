@@ -2,10 +2,13 @@ package org.telegram.messenger.puregram.ai;
 
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
+import android.util.Base64;
 
-import org.telegram.messenger.puregram.ai.drivers.GeminiDriver;
-import org.telegram.messenger.puregram.ai.drivers.GroqDriver;
-import org.telegram.messenger.puregram.ai.drivers.OpenAICompatibleDriver;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.telegram.messenger.BuildVars;
+import org.telegram.messenger.FileLog;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.model.ChannelScanData;
@@ -13,46 +16,23 @@ import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class AIChannelAnalyzer {
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
-    private static final Map<String, IAIProviderDriver> drivers = new HashMap<>();
-
-    static {
-        drivers.put(PuregramConstants.PROVIDER_GEMINI, new GeminiDriver());
-        drivers.put(PuregramConstants.PROVIDER_GROQ, new GroqDriver());
-        drivers.put(PuregramConstants.PROVIDER_OPENAI_COMPATIBLE, new OpenAICompatibleDriver());
-    }
-
-    public static void registerDriver(String name, IAIProviderDriver driver) {
-        if (name != null && driver != null) {
-            drivers.put(name, driver);
-        }
-    }
-
-    public static IAIProviderDriver getActiveDriver() {
-        String active = PuregramConfig.getInstance().getAIProvider();
-        IAIProviderDriver driver = drivers.get(active);
-        if (driver == null) {
-            driver = drivers.get(PuregramConstants.PROVIDER_GROQ);
-        }
-        return driver;
-    }
+    private static final ExecutorService networkExecutor = Executors.newFixedThreadPool(4);
 
     public void analyzeChannel(TLRPC.Chat chat, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
         if (chat == null) {
             callback.onError("معلومات القناة غير متوفرة.");
-            return;
-        }
-
-        List<IAIProviderDriver> chain = buildDriverChain();
-        if (chain.isEmpty()) {
-            callback.onError("لا يوجد مشغل ذكاء اصطناعي مهيأ. يرجى إدخال مفتاح الـ API في الإعدادات.");
             return;
         }
 
@@ -62,8 +42,8 @@ public class AIChannelAnalyzer {
                 int msgCount = data != null && data.textMessages != null ? data.textMessages.size() : 0;
                 int photoCount = data != null && data.photoBytesList != null ? data.photoBytesList.size() : 0;
                 boolean hasLogo = data != null && data.channelLogoBytes != null && data.channelLogoBytes.length > 0;
-                PuregramLog.d("AI_SAMPLING", "Channel content sampled: " + msgCount + " messages, " + photoCount + " photos" + (hasLogo ? " (+ logo)" : "") + ". Dispatching through " + chain.size() + " AI driver(s).");
-                dispatchWithFallback(data, chain, 0, callback, progressCallback);
+                PuregramLog.d("AI_SAMPLING", "Channel content sampled: " + msgCount + " messages, " + photoCount + " photos" + (hasLogo ? " (+ logo)" : "") + ". Dispatching to central AI Gateway.");
+                dispatchToGateway(data, callback, progressCallback);
             }
 
             @Override
@@ -73,65 +53,153 @@ public class AIChannelAnalyzer {
         });
     }
 
-    /**
-     * Size of the fallback chain {@link #analyzeChannel} would dispatch through right
-     * now, so callers can budget watchdog timers for the full worst-case duration.
-     */
-    public int getConfiguredDriverCount() {
-        return buildDriverChain().size();
-    }
-
-    /**
-     * Ordered candidate chain: the user-configured active driver first, then every
-     * other configured driver in a fixed order. Unconfigured drivers never enter the
-     * chain, so exhaustion always ends in exactly one onError — no retry loops.
-     */
-    private List<IAIProviderDriver> buildDriverChain() {
-        List<IAIProviderDriver> chain = new ArrayList<>();
-        IAIProviderDriver active = getActiveDriver();
-        if (active != null && active.isConfigured()) {
-            chain.add(active);
+    public void analyzeBot(TLRPC.User bot, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
+        if (bot == null) {
+            callback.onError("معلومات البوت غير متوفرة.");
+            return;
         }
-        String[] order = {
-            PuregramConstants.PROVIDER_GROQ,
-            PuregramConstants.PROVIDER_GEMINI,
-            PuregramConstants.PROVIDER_OPENAI_COMPATIBLE
-        };
-        for (String name : order) {
-            IAIProviderDriver candidate = drivers.get(name);
-            if (candidate != null && candidate.isConfigured() && !chain.contains(candidate)) {
-                chain.add(candidate);
-            }
-        }
-        return chain;
-    }
 
-    /**
-     * Fallback chain: samples are fetched once and handed down through the drivers;
-     * a failing driver transparently hands the same {@link ChannelScanData} to the
-     * next one instead of surfacing the error to the user. Each driver posts its
-     * callbacks to the main handler, so this recursion runs on the UI thread and
-     * each analyze() hops straight to its own executor.
-     */
-    private void dispatchWithFallback(ChannelScanData data, List<IAIProviderDriver> chain, int index, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
-        IAIProviderDriver driver = chain.get(index);
-        PuregramLog.d(index == 0 ? "AI_SAMPLING" : "AI_FALLBACK", "Forwarding samples to AI driver: " + driver.getProviderName() + (index > 0 ? " (fallback " + index + "/" + (chain.size() - 1) + ")" : ""));
-        driver.analyze(data, new AIAnalysisCallback() {
+        AIBotFetcher.fetchBotData(bot, progressCallback, new AIBotFetcher.FetchCallback() {
             @Override
-            public void onSuccess(ChannelScanResult result) {
-                callback.onSuccess(result);
+            public void onSuccess(ChannelScanData data) {
+                int msgCount = data != null && data.textMessages != null ? data.textMessages.size() : 0;
+                int photoCount = data != null && data.photoBytesList != null ? data.photoBytesList.size() : 0;
+                boolean hasLogo = data != null && data.channelLogoBytes != null && data.channelLogoBytes.length > 0;
+                PuregramLog.d("AI_SAMPLING", "Bot content sampled: " + msgCount + " messages, " + photoCount + " photos" + (hasLogo ? " (+ avatar)" : "") + ". Dispatching to central AI Gateway.");
+                dispatchToGateway(data, callback, progressCallback);
             }
 
             @Override
             public void onError(String error) {
-                if (index + 1 < chain.size()) {
-                    PuregramLog.d("AI_FALLBACK", "Driver " + driver.getProviderName() + " failed (" + error + ") — falling back to " + chain.get(index + 1).getProviderName());
-                    mainHandler.post(() -> dispatchWithFallback(data, chain, index + 1, callback, progressCallback));
+                mainHandler.post(() -> callback.onError("فشل جلب عينات البوت: " + error));
+            }
+        });
+    }
+
+    public int getConfiguredDriverCount() {
+        return 3; // Groq -> Gemini -> OpenRouter in Cloudflare Worker Gateway
+    }
+
+    private void dispatchToGateway(ChannelScanData data, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
+        if (progressCallback != null) {
+            mainHandler.post(() -> progressCallback.onProgress(
+                data.textMessages.size(), 20,
+                data.photoBytesList.size(), data.photoBytesList.size(),
+                "⚡ جاري الفحص عبر بوابة الذكاء الاصطناعي المركزية السريعة..."
+            ));
+        }
+
+        networkExecutor.execute(() -> {
+            HttpURLConnection conn = null;
+            try {
+                String baseUrl = PuregramConfig.getInstance().getCloudflareUrl();
+                if (TextUtils.isEmpty(baseUrl)) {
+                    baseUrl = PuregramConstants.DEFAULT_CLOUDFLARE_URL;
+                }
+                baseUrl = baseUrl.replaceAll("/+$", "") + "/inspect";
+
+                URL url = new URL(baseUrl);
+                conn = (HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("POST");
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+
+                String sharedSecret = PuregramConfig.getInstance().getSharedSecret();
+                if (!TextUtils.isEmpty(sharedSecret)) {
+                    conn.setRequestProperty("Authorization", "Bearer " + sharedSecret);
+                }
+
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setDoOutput(true);
+
+                JSONObject payload = new JSONObject();
+                payload.put("channelId", String.valueOf(data.channelId));
+                payload.put("title", data.channelTitle != null ? data.channelTitle : "");
+                payload.put("username", data.channelUsername != null ? data.channelUsername : "");
+                payload.put("description", data.channelDescription != null ? data.channelDescription : "");
+
+                JSONArray msgs = new JSONArray();
+                if (data.textMessages != null) {
+                    for (String msg : data.textMessages) {
+                        if (msg != null && !msg.trim().isEmpty()) {
+                            msgs.put(msg);
+                        }
+                    }
+                }
+                payload.put("messages", msgs);
+
+                // Send sample image or logo if available (prefer latest post photo, fallback to logo)
+                byte[] imageBytes = null;
+                if (data.photoBytesList != null && !data.photoBytesList.isEmpty()) {
+                    imageBytes = data.photoBytesList.get(0);
+                } else if (data.channelLogoBytes != null && data.channelLogoBytes.length > 0) {
+                    imageBytes = data.channelLogoBytes;
+                }
+
+                if (imageBytes != null && imageBytes.length > 0) {
+                    payload.put("imageBase64", Base64.encodeToString(imageBytes, Base64.NO_WRAP));
+                    payload.put("imageMimeType", "image/jpeg");
+                }
+
+                byte[] postBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(postBytes);
+                }
+
+                int code = conn.getResponseCode();
+                java.io.InputStream stream = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
+                if (stream == null) {
+                    mainHandler.post(() -> callback.onError("فشل الاتصال ببوابة الفحص (HTTP " + code + ")"));
+                    return;
+                }
+                BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+                StringBuilder resp = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    resp.append(line);
+                }
+                reader.close();
+
+                if (code == 401) {
+                    mainHandler.post(() -> callback.onError("فشل المصادقة مع بوابة الفحص (رمز الحماية غير صالح)."));
+                    return;
+                }
+
+                JSONObject respJson = new JSONObject(resp.toString());
+                boolean success = respJson.optBoolean("success", false);
+                JSONObject v = respJson.optJSONObject("verdict");
+
+                if (v != null) {
+                    ChannelScanResult result = new ChannelScanResult();
+                    result.shouldBan = v.optBoolean("shouldBan", false);
+                    result.reason = v.optString("reason", "لا يوجد سبب محدد");
+                    result.confidence = v.optInt("confidence", 0);
+                    result.details = v.optString("details", "");
+                    result.provider = respJson.optString("providerUsed", "Gateway");
+
+                    JSONArray detected = v.optJSONArray("detectedContent");
+                    if (detected != null) {
+                        for (int i = 0; i < detected.length(); i++) {
+                            result.detectedContent.add(detected.getString(i));
+                        }
+                    }
+
+                    mainHandler.post(() -> callback.onSuccess(result));
                 } else {
-                    PuregramLog.d("AI_FALLBACK", "All " + chain.size() + " AI driver(s) exhausted — surfacing error.");
-                    callback.onError(error);
+                    String err = respJson.optString("error", "فشل غير معروف في بوابة الفحص (HTTP " + code + ")");
+                    mainHandler.post(() -> callback.onError(err));
+                }
+
+            } catch (Exception e) {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.e(e);
+                }
+                mainHandler.post(() -> callback.onError("خطأ في الاتصال ببوابة الفحص: " + e.getMessage()));
+            } finally {
+                if (conn != null) {
+                    conn.disconnect();
                 }
             }
-        }, progressCallback);
+        });
     }
 }

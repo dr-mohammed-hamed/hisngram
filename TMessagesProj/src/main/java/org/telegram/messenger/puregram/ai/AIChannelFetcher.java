@@ -41,7 +41,7 @@ public final class AIChannelFetcher {
     private static final int MAX_WAIT_MS = 3500;
     private static final int CHECK_INTERVAL_MS = 200;
 
-    private static final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private static final ExecutorService executor = Executors.newFixedThreadPool(4);
     private static final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private static class MediaDownloadTarget {
@@ -61,9 +61,6 @@ public final class AIChannelFetcher {
             return;
         }
 
-        // Dead-channel fast path: a forbidden shell (deleted/kicked/out-of-scope)
-        // can never serve getHistory — fail with a leave hint instead of a
-        // pointless network round-trip. Covers all layer subclasses via instanceof.
         if (chat instanceof TLRPC.TL_channelForbidden || chat instanceof TLRPC.TL_chatForbidden) {
             callback.onError("هذه القناة ميتة أو غير متاحة ولا يمكن فحصها. غادر القناة من صفحة معلومات القناة.");
             return;
@@ -132,7 +129,7 @@ public final class AIChannelFetcher {
                 data.channelDescription = chatFull.about;
             }
 
-            // 1. Channel Logo target (Standard Telegram chat avatar resolution)
+            // 1. Channel Logo target
             MediaDownloadTarget logoTarget = null;
             if (chat != null && chat.photo != null) {
                 ImageLocation logoLoc = ImageLocation.getForUserOrChat(currentAccount, chat, ImageLocation.TYPE_BIG);
@@ -152,21 +149,18 @@ public final class AIChannelFetcher {
                 }
             }
 
-            // 2. Sample text messages and identify ONLY the single latest photo/media in the channel
+            // 2. Sample text messages and identify latest visual media
             MediaDownloadTarget latestMediaTarget = null;
             if (res.messages != null) {
                 for (TLRPC.Message msg : res.messages) {
                     if (msg == null) continue;
 
-                    // Extract text up to MAX_TEXT_MESSAGES
                     if (data.textMessages.size() < MAX_TEXT_MESSAGES) {
                         if (msg.message != null && !msg.message.trim().isEmpty()) {
                             String text = msg.message.trim();
                             if (text.length() > 400) {
                                 text = text.substring(0, 400) + "...";
                             }
-                            // Defensive forum-topic tag: keeps per-topic context for the
-                            // analyzer without ever throwing on schema differences.
                             try {
                                 if (msg.reply_to != null && msg.reply_to.reply_to_top_id != 0) {
                                     text = "[موضوع " + msg.reply_to.reply_to_top_id + "] " + text;
@@ -176,7 +170,6 @@ public final class AIChannelFetcher {
                         }
                     }
 
-                    // Extract ONLY the latest photo/visual media (1 photo)
                     if (latestMediaTarget == null && msg.media != null) {
                         if (msg.media instanceof TLRPC.TL_messageMediaPhoto && msg.media.photo != null) {
                             TLRPC.Photo photo = msg.media.photo;
@@ -223,26 +216,30 @@ public final class AIChannelFetcher {
                 ));
             }
 
-            // Download media targets safely with channel bypass and standard FileLoader
-            long canonicalId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
-            downloadMediaTargetsSafely(canonicalId, targetsToDownload, progressCallback);
-
-            // Read downloaded files into byte arrays
-            for (MediaDownloadTarget target : targetsToDownload) {
-                File file = resolveMediaFile(currentAccount, target);
-                if (file != null) {
-                    byte[] bytes = readFileToByteArray(file);
-                    if (bytes != null && bytes.length > 0) {
-                        if (target.isLogo) {
-                            data.channelLogoBytes = bytes;
-                        } else {
-                            data.photoBytesList.add(bytes);
+            // Non-blocking asynchronous media loading without Thread.sleep or global bypass
+            downloadMediaTargetsAsync(targetsToDownload, progressCallback, () -> {
+                try {
+                    for (MediaDownloadTarget target : targetsToDownload) {
+                        File file = resolveMediaFile(currentAccount, target);
+                        if (file != null) {
+                            byte[] bytes = readFileToByteArray(file);
+                            if (bytes != null && bytes.length > 0) {
+                                if (target.isLogo) {
+                                    data.channelLogoBytes = bytes;
+                                } else {
+                                    data.photoBytesList.add(bytes);
+                                }
+                            }
                         }
                     }
+                    mainHandler.post(() -> callback.onSuccess(data));
+                } catch (Exception e) {
+                    if (BuildVars.LOGS_ENABLED) {
+                        FileLog.e(e);
+                    }
+                    mainHandler.post(() -> callback.onError("فشل قراءة الملفات: " + e.getMessage()));
                 }
-            }
-
-            mainHandler.post(() -> callback.onSuccess(data));
+            });
 
         } catch (Exception e) {
             if (BuildVars.LOGS_ENABLED) {
@@ -252,10 +249,6 @@ public final class AIChannelFetcher {
         }
     }
 
-    /**
-     * Resolves the on-disk file for a media target, checking both the RAM target cache,
-     * the transient cache directory, and the persistent Telegram media directory.
-     */
     private static File resolveMediaFile(int account, MediaDownloadTarget target) {
         if (target == null || target.imageLocation == null) {
             return null;
@@ -280,20 +273,15 @@ public final class AIChannelFetcher {
         return null;
     }
 
-    /** Channel-scoped bypass: only {@code canonicalId} is unblocked during the download wait. */
-    private static void downloadMediaTargetsSafely(long canonicalId, ArrayList<MediaDownloadTarget> targets, AIProgressCallback progressCallback) {
-        if (targets.isEmpty()) return;
+    private static void downloadMediaTargetsAsync(ArrayList<MediaDownloadTarget> targets, AIProgressCallback progressCallback, Runnable onComplete) {
+        if (targets.isEmpty()) {
+            if (onComplete != null) {
+                executor.execute(onComplete);
+            }
+            return;
+        }
 
         int account = UserConfig.selectedAccount;
-        ContentGuardManager.setBypassModeForChannel(canonicalId, true);
-        try {
-            downloadMediaTargetsInternal(targets, progressCallback, account);
-        } finally {
-            ContentGuardManager.setBypassModeForChannel(canonicalId, false);
-        }
-    }
-
-    private static void downloadMediaTargetsInternal(ArrayList<MediaDownloadTarget> targets, AIProgressCallback progressCallback, int account) {
         for (MediaDownloadTarget target : targets) {
             File file = resolveMediaFile(account, target);
             if (file == null) {
@@ -307,37 +295,43 @@ public final class AIChannelFetcher {
             }
         }
 
-        long start = System.currentTimeMillis();
-        while (System.currentTimeMillis() - start < MAX_WAIT_MS) {
-            boolean allReady = true;
-            int downloaded = 0;
+        final long start = System.currentTimeMillis();
+        final Runnable[] pollTask = new Runnable[1];
 
-            for (MediaDownloadTarget target : targets) {
-                File file = resolveMediaFile(account, target);
-                if (file != null) {
-                    downloaded++;
-                } else {
-                    allReady = false;
-                }
-            }
+        pollTask[0] = new Runnable() {
+            @Override
+            public void run() {
+                executor.execute(() -> {
+                    boolean allReady = true;
+                    int downloaded = 0;
 
-            if (progressCallback != null) {
-                final int count = downloaded;
-                final int total = targets.size();
-                mainHandler.post(() -> progressCallback.onProgress(-1, -1, count, total, "⏳ تنزيل الصور: " + count + "/" + total));
-            }
+                    for (MediaDownloadTarget target : targets) {
+                        File file = resolveMediaFile(account, target);
+                        if (file != null) {
+                            downloaded++;
+                        } else {
+                            allReady = false;
+                        }
+                    }
 
-            if (allReady) {
-                break;
-            }
+                    if (progressCallback != null) {
+                        final int count = downloaded;
+                        final int total = targets.size();
+                        mainHandler.post(() -> progressCallback.onProgress(-1, -1, count, total, "⏳ تنزيل الصور: " + count + "/" + total));
+                    }
 
-            try {
-                Thread.sleep(CHECK_INTERVAL_MS);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                break;
+                    if (allReady || (System.currentTimeMillis() - start >= MAX_WAIT_MS)) {
+                        if (onComplete != null) {
+                            executor.execute(onComplete);
+                        }
+                    } else {
+                        mainHandler.postDelayed(pollTask[0], CHECK_INTERVAL_MS);
+                    }
+                });
             }
-        }
+        };
+
+        mainHandler.post(pollTask[0]);
     }
 
     private static byte[] readFileToByteArray(File file) {
