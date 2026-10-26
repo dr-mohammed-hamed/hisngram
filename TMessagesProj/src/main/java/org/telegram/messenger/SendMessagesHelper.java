@@ -2080,6 +2080,22 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messages == null || messages.isEmpty()) {
             return 0;
         }
+        for (int i = 0; i < messages.size(); i++) {
+            MessageObject mo = messages.get(i);
+            if (org.telegram.messenger.puregram.PuregramBridge.isMessageFromBlockedSource(mo)) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    try {
+                        BaseFragment lastFragment = LaunchActivity.getSafeLastFragment();
+                        if (lastFragment != null) {
+                            org.telegram.ui.Components.BulletinFactory.of(lastFragment)
+                                    .createErrorBulletin("لا يمكن تحويل محتوى من قناة محظورة للحفاظ على النقاء العائلي")
+                                    .show();
+                        }
+                    } catch (Exception ignored) {}
+                });
+                return 0;
+            }
+        }
         int sendResult = 0;
         long myId = getUserConfig().getClientUserId();
         boolean isChannel = false;

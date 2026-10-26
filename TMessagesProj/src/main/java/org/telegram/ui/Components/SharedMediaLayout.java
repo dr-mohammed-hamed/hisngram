@@ -879,7 +879,15 @@ public class SharedMediaLayout extends FrameLayout implements NotificationCenter
                 sharedMediaData[a].setMaxId(0, DialogObject.isEncryptedDialog(dialogId) ? Integer.MIN_VALUE : Integer.MAX_VALUE);
                 sharedMediaData[a].setMaxId(1, Integer.MAX_VALUE);
             }
-            loadMediaCounts();
+            boolean allowPreload = true;
+            if (dialogId < 0 && DialogObject.isChatDialog(dialogId)) {
+                long canonicalId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(dialogId, true);
+                allowPreload = org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonicalId, null)
+                        == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED;
+            }
+            if (allowPreload) {
+                loadMediaCounts();
+            }
 
             if (parentFragment == null) {
                 observersGroup = null;

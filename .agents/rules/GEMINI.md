@@ -13,6 +13,22 @@ Strict guidelines, architecture contracts, and quality gates for developer agent
   - `Network & Protocol`: `ConnectionsManager`, MTProto RPC, Native C++ NDK bindings.
   - `Storage Engine`: `MessagesStorage`, native `SQLiteDatabase`, dedicated `DispatchQueue` (`storageQueue`).
   - Zero heavy business logic or blocking queries inside UI Fragments or Views.
+* **Puregram Custom Architecture & Zero-Tolerance Security (معمارية Puregram والضوابط الصارمة)**:
+  - **THIS IS NOT VANILLA TELEGRAM**: Puregram is a heavily guarded, custom, family-safe client with a strict zero-tolerance policy against NSFW, adult content, scam/fake channels, and prohibited media.
+  - **Zero-Assumption Rule**: NEVER assume vanilla Telegram behavior is acceptable or normal. Any hook, download, forward, or media viewing MUST be evaluated against Puregram's security policies first before touching upstream code.
+  - **Core Puregram Package**: `org.telegram.messenger.puregram` ([TMessagesProj/src/main/java/org/telegram/messenger/puregram/](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/)).
+  - **Vital Files to Inspect FIRST Before Any Investigation or Modification**:
+    1. [PuregramBridge.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/PuregramBridge.java): Central brain and unification bridge for all Telegram hooks (`filterLoadedMessages`, `sanitizeForwardedFromBlocked`, `shouldBlockDownload`, bypass disabling).
+    2. [guard/ChannelAccessGate.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/guard/ChannelAccessGate.java): Synchronous O(1) fail-closed pre-open gate for channels/groups (`Verdict.BLOCKED`, `ALLOWED`, `SYNCING`, `REVIEW`).
+    3. [guard/ContentGuardManager.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/guard/ContentGuardManager.java): Core security engine managing verdicts and whitelist/blacklist access caches.
+    4. [guard/TelegramNativeGuardHelper.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/guard/TelegramNativeGuardHelper.java): Fast-path inspector detecting native violations (`sensitive`, `porn`, `nsfw`, `adult`, `fake`, `scam`).
+    5. [guard/PuregramSearchGate.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/guard/PuregramSearchGate.java): Search query and result gating.
+    6. [config/PuregramConfig.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/config/PuregramConfig.java) & [config/PuregramConstants.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/config/PuregramConstants.java): Configuration and feature toggles.
+    7. [ui/PuregramGateView.java](file:///d:/b/Puregram/TMessagesProj/src/main/java/org/telegram/messenger/puregram/ui/PuregramGateView.java): The blocked/warning UI overlay.
+  - **Mandatory Enforcement Contracts**:
+    1. **Zero-Byte Download Rule**: Not a single byte of prohibited media may be downloaded or streamed (`FileLoader.loadFileInternal`, `DownloadController`).
+    2. **Sanitize on Forward Rule**: Any message forwarded from a blocked channel must be sanitized immediately (`"هذه الرسالة محولة من قناة محظورة, اتق الله"` + `TL_messageMediaEmpty`), regardless of destination (`dialogId >= 0` or `< 0`).
+    3. **Universal Gating Rule**: Every entry point (Chat, Topics, Profile, Shared Media, Search) must enforce `ChannelAccessGate`.
 * **Design System Single Source of Truth**: All UI components MUST exclusively reference `Theme.getColor(Theme.key_...)` and `AndroidUtilities.dp(...)`. Hardcoded hex color codes anywhere in UI files are **STRICTLY FORBIDDEN**.
 * **Graphify & Dependency Mapping**: Query `graphify` / `code-index-mcp` to inspect callers and dependencies before modifying or deleting existing symbols.
 

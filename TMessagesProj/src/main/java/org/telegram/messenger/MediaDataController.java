@@ -4156,6 +4156,17 @@ public class MediaDataController extends BaseController {
 
 
     public void loadMedia(long dialogId, int count, int max_id, int min_id, int type, long topicId, int fromCache, int classGuid, int requestIndex, ReactionsLayoutInBubble.VisibleReaction tag, String query) {
+        if (dialogId < 0 && DialogObject.isChatDialog(dialogId)) {
+            long canonicalId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(dialogId, ChatObject.isChannel(-dialogId, currentAccount));
+            boolean isScan = org.telegram.messenger.puregram.guard.ContentGuardManager.isBypassModeForChannel(canonicalId)
+                    || org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().isScanning(canonicalId);
+            if (!isScan) {
+                boolean allowed = org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
+                if (!allowed) {
+                    return;
+                }
+            }
+        }
         boolean isChannel = DialogObject.isChatDialog(dialogId) && ChatObject.isChannel(-dialogId, currentAccount);
 
         if (BuildVars.LOGS_ENABLED) {
@@ -4478,7 +4489,38 @@ public class MediaDataController extends BaseController {
         }
     }
 
+    public void purgeChannelMedia(long dialogId) {
+        getMessagesStorage().getStorageQueue().postRunnable(() -> {
+            try {
+                SQLiteDatabase database = getMessagesStorage().getDatabase();
+                if (database != null) {
+                    database.beginTransaction();
+                    database.executeFast(String.format(java.util.Locale.US, "DELETE FROM media_v4 WHERE uid = %d", dialogId)).stepThis().dispose();
+                    database.executeFast(String.format(java.util.Locale.US, "DELETE FROM media_topics WHERE uid = %d", dialogId)).stepThis().dispose();
+                    database.executeFast(String.format(java.util.Locale.US, "DELETE FROM media_counts_v2 WHERE uid = %d", dialogId)).stepThis().dispose();
+                    database.executeFast(String.format(java.util.Locale.US, "DELETE FROM media_counts_topics WHERE uid = %d", dialogId)).stepThis().dispose();
+                    database.commitTransaction();
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     private void processLoadedMedia(TLRPC.messages_Messages res, long dialogId, int count, int max_id, int min_id, int type, long topicId, int fromCache, int classGuid, boolean isChannel, boolean topReached, int requestIndex) {
+        if (dialogId < 0 && DialogObject.isChatDialog(dialogId)) {
+            long canonicalId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(dialogId, isChannel);
+            boolean isScan = org.telegram.messenger.puregram.guard.ContentGuardManager.isBypassModeForChannel(canonicalId)
+                    || org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().isScanning(canonicalId);
+            if (!isScan) {
+                boolean allowed = org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
+                if (!allowed) {
+                    if (res != null && res.messages != null) {
+                        res.messages.clear();
+                    }
+                    return;
+                }
+            }
+        }
         if (BuildVars.LOGS_ENABLED) {
             int messagesCount = 0;
             if (res != null && res.messages != null) {

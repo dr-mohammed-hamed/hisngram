@@ -14,6 +14,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.ui.PuregramScanUIHelper;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -35,10 +36,10 @@ public final class PuregramBridge {
 
     // 1. تصفية الرسائل ومنع محتوى القنوات غير المعتمدة والرسائل المحولة
     public static void filterLoadedMessages(TLRPC.messages_Messages res, long dialogId) {
-        if (res == null || res.messages == null || dialogId >= 0) return;
-        if (dialogId > -1000000000000L) {
-            // Basic TL_chat scope (light gate): NEVER wipe messages — only sanitize
-            // forwards relayed from explicitly blocked/reviewed channel-family sources.
+        if (res == null || res.messages == null) return;
+        if (dialogId >= 0 || dialogId > -1000000000000L) {
+            // Basic TL_chat scope or 1-1 / Saved Messages (dialogId >= 0):
+            // NEVER wipe chat messages — only sanitize forwards relayed from explicitly blocked/reviewed channel sources.
             sanitizeForwardedFromBlocked(res);
             return;
         }
@@ -57,30 +58,114 @@ public final class PuregramBridge {
     /**
      * Shared forwarded-from-blocked sanitizer: replaces text/media of messages
      * forwarded from explicitly non-allowed channel-family sources. Used by both
-     * the channel-family path (after the wipe check) and the basic-chat light path.
+     * the channel-family path (after the wipe check) and the basic-chat / 1-1 private paths.
      */
-    private static void sanitizeForwardedFromBlocked(TLRPC.messages_Messages res) {
-        // تصفية الرسائل المحولة من قنوات محظورة
+    public static void sanitizeForwardedFromBlocked(TLRPC.messages_Messages res) {
+        if (res == null || res.messages == null) return;
+        // تصفية الرسائل المحولة من قنوات محظورة أو مشبوهة فقط
         for (int i = 0; i < res.messages.size(); i++) {
             TLRPC.Message msg = res.messages.get(i);
-            if (msg.fwd_from != null && msg.fwd_from.from_id instanceof TLRPC.TL_peerChannel) {
-                long fwdChannelId = -1000000000000L - msg.fwd_from.from_id.channel_id;
-                if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(fwdChannelId, null)) {
-                    msg.message = "هذه الرسالة محولة من قناة محظورة, اتق الله";
-                    msg.media = new TLRPC.TL_messageMediaEmpty();
-                    if (msg.entities != null) msg.entities.clear();
-                    msg.reply_markup = null;
-                    msg.reactions = null;
-                    msg.fwd_from = null;
+            if (msg.fwd_from != null) {
+                long channelId = 0;
+                if (msg.fwd_from.from_id instanceof TLRPC.TL_peerChannel) {
+                    channelId = msg.fwd_from.from_id.channel_id;
+                } else if (msg.fwd_from.saved_from_peer instanceof TLRPC.TL_peerChannel) {
+                    channelId = msg.fwd_from.saved_from_peer.channel_id;
+                }
+                if (channelId != 0) {
+                    long fwdChannelId = -1000000000000L - channelId;
+                    boolean isBlocked = isExplicitlyLocked(fwdChannelId, null);
+                    if (!isBlocked) {
+                        TLRPC.Chat fwdChat = findChatInMessagesRes(res, channelId);
+                        if (fwdChat != null) {
+                            if (TelegramNativeGuardHelper.isNativeViolation(fwdChat)) {
+                                TelegramNativeGuardHelper.autoBanAndSyncCloud(fwdChat);
+                                isBlocked = true;
+                            } else if (TelegramNativeGuardHelper.isKeywordSuspicious(fwdChat)) {
+                                org.telegram.messenger.puregram.model.ChannelScanResult kwResult =
+                                        TelegramNativeGuardHelper.buildKeywordReviewResult(fwdChat);
+                                org.telegram.messenger.puregram.cloud.CloudChannelSaver.saveToCloud(fwdChat, kwResult, null);
+                                isBlocked = true;
+                            }
+                        }
+                    }
+                    if (isBlocked) {
+                        msg.message = "هذه الرسالة محولة من قناة محظورة, اتق الله";
+                        msg.media = new TLRPC.TL_messageMediaEmpty();
+                        if (msg.entities != null) msg.entities.clear();
+                        msg.reply_markup = null;
+                        msg.reactions = null;
+                        msg.fwd_from = null;
+                    }
                 }
             }
         }
+    }
+
+    private static TLRPC.Chat findChatInMessagesRes(TLRPC.messages_Messages res, long chatId) {
+        if (res != null && res.chats != null) {
+            for (int i = 0; i < res.chats.size(); i++) {
+                TLRPC.Chat c = res.chats.get(i);
+                if (c != null && c.id == chatId) {
+                    return c;
+                }
+            }
+        }
+        try {
+            int account = UserConfig.selectedAccount;
+            return MessagesController.getInstance(account).getChat(chatId);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * Checks if a message belongs to a blocked channel or was forwarded from a blocked/reviewed channel.
+     */
+    public static boolean isMessageFromBlockedSource(MessageObject mo) {
+        if (mo == null || mo.messageOwner == null) return false;
+        long dialogId = mo.getDialogId();
+        if (dialogId <= -1000000000000L) {
+            long canonicalId = toCanonicalDialogId(dialogId, true);
+            if (isExplicitlyLocked(canonicalId, null) || !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null)) {
+                if (!ContentGuardManager.isBypassModeForChannel(canonicalId) && !ContentGuardManager.getInstance().isScanning(canonicalId)) {
+                    return true;
+                }
+            }
+        }
+        if (mo.messageOwner.fwd_from != null) {
+            long channelId = 0;
+            if (mo.messageOwner.fwd_from.from_id instanceof TLRPC.TL_peerChannel) {
+                channelId = mo.messageOwner.fwd_from.from_id.channel_id;
+            } else if (mo.messageOwner.fwd_from.saved_from_peer instanceof TLRPC.TL_peerChannel) {
+                channelId = mo.messageOwner.fwd_from.saved_from_peer.channel_id;
+            }
+            if (channelId != 0) {
+                long canonicalFwdId = toCanonicalDialogId(channelId, true);
+                if (isExplicitlyLocked(canonicalFwdId, null)) {
+                    return true;
+                }
+                try {
+                    int account = mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount;
+                    TLRPC.Chat fwdChat = MessagesController.getInstance(account).getChat(channelId);
+                    if (fwdChat != null && (TelegramNativeGuardHelper.isNativeViolation(fwdChat) || TelegramNativeGuardHelper.isKeywordSuspicious(fwdChat))) {
+                        return true;
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return false;
     }
 
     // 2. التحقق من أمان تنزيل الوسائط وبث الفيديو المباشر
     public static boolean shouldBlockDownload(Object parentObject) {
         if (parentObject instanceof MessageObject) {
             MessageObject mo = (MessageObject) parentObject;
+            // 1. Check if the message originates or is forwarded from a blocked/reviewed channel (regardless of destination chat)
+            if (isMessageFromBlockedSource(mo)) {
+                return true;
+            }
+
             long dialogId = mo.getDialogId();
             if (dialogId < 0) {
                 if (dialogId > -1000000000000L) {
@@ -92,13 +177,13 @@ public final class PuregramBridge {
                 }
                 long canonicalId = toCanonicalDialogId(dialogId, true);
                 // Channel-scoped bypass first (scan of THIS channel), global fallback inside.
-                if (ContentGuardManager.isBypassModeForChannel(canonicalId)) return false;
+                if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
                 return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
             }
         } else if (parentObject instanceof TLRPC.Chat) {
             TLRPC.Chat chat = (TLRPC.Chat) parentObject;
             long canonicalId = toCanonicalDialogId(chat.id, ChatObject.isChannel(chat));
-            if (ContentGuardManager.isBypassModeForChannel(canonicalId)) return false;
+            if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
             if (!ChatObject.isChannel(chat)) {
                 // Basic TL_chat object path: same explicit-only rule as above —
                 // UNKNOWN passes (cold-start safe), BLOCKED/REVIEW lock media.
@@ -112,12 +197,11 @@ public final class PuregramBridge {
     }
 
     /**
-     * Explicit-lock check for the basic-chat light gate: true only for a stored
-     * BLOCKED or REVIEW verdict. UNKNOWN (no verdict yet) returns false so cold
-     * start never mass-locks basic chats; the channel-family path keeps the
-     * strict fail-closed {@code isAccessAllowedBlocking} check instead.
+     * Explicit-lock check: true only for a stored BLOCKED or REVIEW verdict.
+     * UNKNOWN (no verdict yet) returns false so cold start never mass-locks basic chats;
+     * the channel-family path keeps the strict fail-closed {@code isAccessAllowedBlocking} check instead.
      */
-    private static boolean isExplicitlyLocked(long canonicalId, @Nullable String username) {
+    public static boolean isExplicitlyLocked(long canonicalId, @Nullable String username) {
         try {
             ChannelStatus status = ContentGuardManager.getInstance().getChannelStatus(canonicalId, username);
             return status == ChannelStatus.BLOCKED || status == ChannelStatus.REVIEW;

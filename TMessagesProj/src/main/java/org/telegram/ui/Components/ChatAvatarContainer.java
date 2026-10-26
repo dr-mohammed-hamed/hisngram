@@ -247,7 +247,14 @@ public class ChatAvatarContainer extends FrameLayout implements FactorAnimator.T
             }
         };
         if (baseFragment instanceof ChatActivity || baseFragment instanceof TopicsFragment) {
-            if (parentFragment == null || (parentFragment.getChatMode() != ChatActivity.MODE_QUICK_REPLIES && parentFragment.getChatMode() != ChatActivity.MODE_WELCOME_MESSAGES && parentFragment.getChatMode() != ChatActivity.MODE_EDIT_BUSINESS_LINK) && parentFragment.getChatMode() != ChatActivity.MODE_SUGGESTIONS && !parentFragment.isInBotForumMode()) {
+            boolean allowPreload = true;
+            TLRPC.Chat c = parentFragment != null ? parentFragment.getCurrentChat() : (baseFragment instanceof TopicsFragment ? ((TopicsFragment) baseFragment).getCurrentChat() : null);
+            if (c != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(c)) {
+                long canonicalId = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(c.id, org.telegram.messenger.ChatObject.isChannel(c));
+                allowPreload = org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonicalId, c.username, c)
+                        == org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED;
+            }
+            if (allowPreload && (parentFragment == null || (parentFragment.getChatMode() != ChatActivity.MODE_QUICK_REPLIES && parentFragment.getChatMode() != ChatActivity.MODE_WELCOME_MESSAGES && parentFragment.getChatMode() != ChatActivity.MODE_EDIT_BUSINESS_LINK) && parentFragment.getChatMode() != ChatActivity.MODE_SUGGESTIONS && !parentFragment.isInBotForumMode())) {
                 sharedMediaPreloader = new SharedMediaLayout.SharedMediaPreloader(baseFragment);
             }
             avatarImageIsHidden = parentFragment != null && (

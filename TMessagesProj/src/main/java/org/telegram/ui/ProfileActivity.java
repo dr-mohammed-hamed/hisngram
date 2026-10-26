@@ -375,6 +375,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private StickerEmptyView emptyView;
     private boolean sharedMediaLayoutAttached;
     private SharedMediaLayout.SharedMediaPreloader sharedMediaPreloader;
+    private org.telegram.messenger.puregram.ui.PuregramGateView gateView;
+    private boolean gateLocked;
+    private long gateCanonicalId;
+    private Runnable scanTimeoutRunnable;
     private boolean preloadedChannelEmojiStatuses;
     private StarRatingView ratingView;
 
@@ -2203,6 +2207,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             }
 
             updateExceptions();
+            if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
+                long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
+                org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, currentChat.username, currentChat);
+                if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
+                    gateLocked = true;
+                    gateCanonicalId = canonical;
+                }
+            }
         } else {
             return false;
         }
@@ -2233,6 +2246,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         getNotificationCenter().addObserver(this, NotificationCenter.reloadDialogPhotos);
         getNotificationCenter().addObserver(this, NotificationCenter.storiesUpdated);
         getNotificationCenter().addObserver(this, NotificationCenter.storiesReadUpdated);
+        NotificationCenter.getGlobalInstance().addObserver(this, NotificationCenter.puregramVerdictChanged);
         getNotificationCenter().addObserver(this, NotificationCenter.userIsPremiumBlockedUpadted);
         getNotificationCenter().addObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
         getNotificationCenter().addObserver(this, NotificationCenter.starBalanceUpdated);
@@ -2385,6 +2399,15 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         getNotificationCenter().removeObserver(this, NotificationCenter.profileMusicUpdated);
         getNotificationCenter().removeObserver(this, NotificationCenter.updatedChatRanks);
         NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.emojiLoaded);
+        NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.puregramVerdictChanged);
+        if (scanTimeoutRunnable != null) {
+            AndroidUtilities.cancelRunOnUIThread(scanTimeoutRunnable);
+            scanTimeoutRunnable = null;
+        }
+        if (gateView != null) {
+            AndroidUtilities.removeFromParent(gateView);
+            gateView = null;
+        }
         if (avatarsViewPager != null) {
             avatarsViewPager.onDestroy();
         }
@@ -5955,7 +5978,134 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         };
 
         ViewCompat.setOnApplyWindowInsetsListener(fragmentView, this::onApplyWindowInsets);
+        showPuregramGateIfLocked();
         return fragmentView;
+    }
+
+    private void showPuregramGateIfLocked() {
+        if (!gateLocked || fragmentView == null || getContext() == null) {
+            return;
+        }
+        if (gateView != null && gateView.getParent() != null) {
+            return;
+        }
+        if (gateView == null) {
+            gateView = new org.telegram.messenger.puregram.ui.PuregramGateView(getContext());
+            gateView.setOnScanClickListener(v -> {
+                if (currentChat == null || gateView == null || gateView.isScanning()) {
+                    return;
+                }
+                gateView.setScanning(true);
+                org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ProfileActivity.this, currentChat);
+                if (scanTimeoutRunnable != null) {
+                    AndroidUtilities.cancelRunOnUIThread(scanTimeoutRunnable);
+                }
+                scanTimeoutRunnable = () -> {
+                    if (gateView != null && gateLocked) {
+                        gateView.setScanning(false);
+                    }
+                };
+                AndroidUtilities.runOnUIThread(scanTimeoutRunnable, 60000);
+            });
+        }
+        if (currentChat != null) {
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
+                    org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
+            gateView.setVerdict(verdict);
+        } else {
+            gateView.setVerdictText(false);
+        }
+        AndroidUtilities.removeFromParent(gateView);
+        if (contentView != null) {
+            contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        } else if (fragmentView instanceof ViewGroup) {
+            ((ViewGroup) fragmentView).addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        }
+        gateView.bringToFront();
+        if (actionBar != null) {
+            actionBar.bringToFront();
+            ActionBarMenu menu = actionBar.createMenu();
+            if (menu != null) {
+                menu.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private void onPuregramVerdictChanged(final Object... args) {
+        if (args == null || args.length < 2) {
+            return;
+        }
+        long changedId = 0;
+        boolean allowed = false;
+        try {
+            changedId = (Long) args[0];
+            allowed = (Boolean) args[1];
+        } catch (Exception e) {
+            return;
+        }
+        if (!gateLocked) {
+            final long ejectId = changedId;
+            Runnable lockRunnable = () -> {
+                if (isFinishing() || getParentActivity() == null) {
+                    return;
+                }
+                try {
+                    if (currentChat == null
+                            || !org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)
+                            || org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat)) != ejectId) {
+                        return;
+                    }
+                } catch (Exception ignored) {
+                    return;
+                }
+                gateLocked = true;
+                gateCanonicalId = ejectId;
+                showPuregramGateIfLocked();
+            };
+            if (AndroidUtilities.isMainThread()) {
+                lockRunnable.run();
+            } else {
+                AndroidUtilities.runOnUIThread(lockRunnable);
+            }
+            return;
+        }
+        if (changedId != gateCanonicalId || !allowed) {
+            if (changedId == gateCanonicalId && gateView != null) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (gateView != null) {
+                        try {
+                            String u = currentChat != null ? currentChat.username : null;
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
+                        } catch (Exception ignored) {
+                            gateView.setVerdictText(true);
+                        }
+                    }
+                });
+            }
+            return;
+        }
+        AndroidUtilities.runOnUIThread(() -> {
+            if (!gateLocked) {
+                return;
+            }
+            gateLocked = false;
+            if (scanTimeoutRunnable != null) {
+                AndroidUtilities.cancelRunOnUIThread(scanTimeoutRunnable);
+                scanTimeoutRunnable = null;
+            }
+            if (gateView != null) {
+                gateView.setScanning(false);
+                AndroidUtilities.removeFromParent(gateView);
+                gateView = null;
+            }
+            if (actionBar != null && actionBar.createMenu() != null) {
+                actionBar.createMenu().setVisibility(View.VISIBLE);
+            }
+            if (currentChat != null && ChatObject.isChannel(currentChat)) {
+                getMessagesController().loadFullChat(chatId, classGuid, true);
+            }
+            updateProfileData(true);
+        });
     }
 
     private void toggleNoForwards(boolean enabled) {
@@ -9042,6 +9192,10 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     @SuppressWarnings("unchecked")
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
+        if (id == NotificationCenter.puregramVerdictChanged) {
+            onPuregramVerdictChanged(args);
+            return;
+        }
         if (id == NotificationCenter.uploadStoryEnd || id == NotificationCenter.chatWasBoostedByUser) {
             checkCanSendStoryForPosting();
         } else if (id == NotificationCenter.updateInterfaces) {
