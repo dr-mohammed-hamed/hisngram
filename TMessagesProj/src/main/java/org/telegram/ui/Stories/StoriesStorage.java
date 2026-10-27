@@ -43,6 +43,14 @@ public class StoriesStorage {
     }
 
     public void getAllStories(Utilities.Callback<TL_stories.TL_stories_allStories> consumer) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            if (consumer != null) {
+                TL_stories.TL_stories_allStories emptyStories = new TL_stories.TL_stories_allStories();
+                emptyStories.peer_stories = new ArrayList<>();
+                AndroidUtilities.runOnUIThread(() -> consumer.run(emptyStories));
+            }
+            return;
+        }
         storage.getStorageQueue().postRunnable(() -> {
             SQLiteDatabase database = storage.getDatabase();
             SQLiteCursor cursor = null;
@@ -563,7 +571,7 @@ public class StoriesStorage {
         if (runnable == null) {
             return;
         }
-        if (messagesWithUnknownStories == null) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled() || messagesWithUnknownStories == null) {
             runnable.run();
             return;
         }

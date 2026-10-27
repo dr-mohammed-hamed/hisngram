@@ -199,4 +199,12 @@ public final class PuregramConfig {
         }
         prefs.edit().putString(PuregramConstants.KEY_CLOUD_KEY, key != null ? key.trim() : "").apply();
     }
+
+    public boolean isStoriesFeatureEnabled() {
+        return prefs.getBoolean(PuregramConstants.KEY_STORIES_FEATURE_ENABLED, PuregramConstants.DEFAULT_STORIES_FEATURE_ENABLED);
+    }
+
+    public void setStoriesFeatureEnabled(boolean enabled) {
+        prefs.edit().putBoolean(PuregramConstants.KEY_STORIES_FEATURE_ENABLED, enabled).apply();
+    }
 }

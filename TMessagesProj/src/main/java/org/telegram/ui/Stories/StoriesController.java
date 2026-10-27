@@ -37,6 +37,7 @@ import org.telegram.messenger.NotificationsController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.SendMessagesHelper;
 import org.telegram.messenger.Timer;
+import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
@@ -186,6 +187,9 @@ public class StoriesController {
     }
 
     public void loadAllStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (!firstLoad) {
             loadStories();
             loadStoriesRead();
@@ -193,6 +197,9 @@ public class StoriesController {
     }
 
     private void loadStoriesRead() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (storiesReadLoaded) {
             return;
         }
@@ -247,6 +254,9 @@ public class StoriesController {
     }
 
     public boolean hasStories(long dialogId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         if (dialogId == 0) {
             return false;
         }
@@ -280,10 +290,16 @@ public class StoriesController {
     }
 
     public boolean hasStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         return (dialogListStories != null && dialogListStories.size() > 0) || hasSelfStories();
     }
 
     public void loadStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (firstLoad) {
             loadingFromDatabase = true;
             storiesStorage.getAllStories(allStories -> {
@@ -305,6 +321,9 @@ public class StoriesController {
     }
 
     public void loadHiddenStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (hasMoreHidden) {
             loadFromServer(true);
         }
@@ -373,6 +392,9 @@ public class StoriesController {
     }
 
     private void loadFromServer(boolean hidden) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if ((hidden && loadingFromServerHidden) || (!hidden && loadingFromServer) || loadingFromDatabase) {
             return;
         }
@@ -553,6 +575,9 @@ public class StoriesController {
     }
 
     public void preloadUserStories(TL_stories.PeerStories userStories) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         int preloadPosition = 0;
         for (int i = 0; i < userStories.stories.size(); i++) {
             if (userStories.stories.get(i).id > userStories.max_read_id) {
@@ -605,6 +630,9 @@ public class StoriesController {
     }
 
     public void uploadStory(StoryEntry entry, boolean count) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         UploadingStory uploadingStory = new UploadingStory(entry);
         if (count) {
             long dialogId = uploadingStory.dialogId;
@@ -674,10 +702,16 @@ public class StoriesController {
     }
 
     public ArrayList<TL_stories.PeerStories> getDialogListStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return new ArrayList<>();
+        }
         return dialogListStories;
     }
 
     public TL_stories.PeerStories getStories(long peerId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return null;
+        }
         return allStoriesMap.get(peerId);
     }
 
@@ -795,6 +829,9 @@ public class StoriesController {
     }
 
     public void processUpdate(TL_stories.TL_updateStory updateStory) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         //stage queue
         if (updateStory.story == null) {
             return;
@@ -1040,6 +1077,9 @@ public class StoriesController {
     HashSet<Long> allStoriesLoading = new HashSet<>();
 
     private void loadAllStoriesForDialog(long user_id) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (allStoriesLoading.contains(user_id)) {
             return;
         }
@@ -1069,6 +1109,9 @@ public class StoriesController {
     }
 
     public boolean hasSelfStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         long clientUserId = UserConfig.getInstance(currentAccount).clientUserId;
         TL_stories.PeerStories storyItem = allStoriesMap.get(clientUserId);
         if (storyItem != null && !storyItem.stories.isEmpty()) {
@@ -1335,6 +1378,9 @@ public class StoriesController {
     }
 
     public boolean hasUnreadStories(long dialogId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         TL_stories.PeerStories userStories = allStoriesMap.get(dialogId);
         if (userStories == null) {
             userStories = getStoriesFromFullPeer(dialogId);
@@ -1361,6 +1407,9 @@ public class StoriesController {
     }
 
     public int hasUnreadStoriesLive(long dialogId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return 0;
+        }
         TL_stories.PeerStories userStories = allStoriesMap.get(dialogId);
         if (userStories == null) {
             userStories = getStoriesFromFullPeer(dialogId);
@@ -1387,6 +1436,9 @@ public class StoriesController {
     }
 
     public boolean hasLiveStory(long dialogId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         TL_stories.PeerStories userStories = allStoriesMap.get(dialogId);
         if (userStories == null) {
             userStories = getStoriesFromFullPeer(dialogId);
@@ -1408,6 +1460,9 @@ public class StoriesController {
     }
 
     public int getUnreadState(long dialogId, int storyId) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return STATE_READ;
+        }
         if (dialogId == 0) {
             return STATE_READ;
         }
@@ -1472,6 +1527,9 @@ public class StoriesController {
     }
 
     public void pollViewsForSelfStories(long dialogId, boolean start) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         ViewsForPeerStoriesRequester requester = pollingViewsForSelfStoriesRequester.get(dialogId);
         if (requester == null) {
             requester = new ViewsForPeerStoriesRequester(this, dialogId, currentAccount);
@@ -1676,6 +1734,9 @@ public class StoriesController {
     }
 
     public ArrayList<TL_stories.PeerStories> getHiddenList() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return new ArrayList<>();
+        }
         return hiddenListStories;
     }
 
@@ -1690,6 +1751,9 @@ public class StoriesController {
     }
 
     public int getTotalStoriesCount(boolean hidden) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return 0;
+        }
         if (hidden) {
             return hasMoreHidden ? Math.max(1, totalStoriesCountHidden) : hiddenListStories.size();
         } else {
@@ -1884,6 +1948,9 @@ public class StoriesController {
     }
 
     public void updateStoriesFromFullPeer(long dialogId, TL_stories.PeerStories stories) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (stories == null) {
             return;
         }
@@ -4276,6 +4343,9 @@ public class StoriesController {
     }
 
     public boolean hasOnlySelfStories() {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return false;
+        }
         return hasSelfStories() && (getDialogListStories().isEmpty() || (getDialogListStories().size() == 1 && DialogObject.getPeerDialogId(getDialogListStories().get(0).peer) == UserConfig.getInstance(currentAccount).clientUserId));
     }
 

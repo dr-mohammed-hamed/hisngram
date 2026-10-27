@@ -489,6 +489,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void openBotEntry(long botId, String lang_code, StoryEntry entry, SourceView sourceView) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (isShown || entry == null) {
             return;
         }
@@ -557,6 +560,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void open(SourceView sourceView, boolean animated) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (isShown) {
             return;
         }
@@ -622,6 +628,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void openEdit(SourceView sourceView, StoryEntry entry, long time, boolean animated) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (isShown) {
             return;
         }
@@ -687,6 +696,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
     }
 
     public void openForward(SourceView sourceView, StoryEntry entry, long time, boolean animated) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (isShown) {
             return;
         }
@@ -753,6 +765,9 @@ public class StoryRecorder implements NotificationCenter.NotificationCenterDeleg
 
     private static boolean firstOpen = true;
     public void openRepost(SourceView sourceView, StoryEntry entry) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            return;
+        }
         if (isShown) {
             return;
         }
