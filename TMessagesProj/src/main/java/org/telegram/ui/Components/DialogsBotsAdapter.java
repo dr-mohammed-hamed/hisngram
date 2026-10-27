@@ -99,11 +99,16 @@ public class DialogsBotsAdapter extends UniversalAdapter {
                 .show();
         }), true);
         update(false);
-        MediaDataController.getInstance(currentAccount).loadHints(true);
+        if (!org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            MediaDataController.getInstance(currentAccount).loadHints(true);
+        }
     }
 
     private int topPeersStart, topPeersEnd;
     public void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            return;
+        }
         HashSet<Long> uids = new HashSet<>();
 
         if (!TextUtils.isEmpty(query)) {
@@ -225,7 +230,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
     private int searchBotsId;
     public String query;
     private void searchMessages(boolean next) {
-        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled() || org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
             searchMessages.clear();
             loadingMessages = false;
             loadingBots = false;
@@ -374,7 +379,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
         if (TextUtils.equals(query, this.query)) return;
         this.query = query;
         AndroidUtilities.cancelRunOnUIThread(searchMessagesRunnable);
-        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled() || org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
             searchMessages.clear();
             searchMine.clear();
             searchGlobal.clear();
@@ -570,6 +575,7 @@ public class DialogsBotsAdapter extends UniversalAdapter {
         }
 
         public void load() {
+            if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) return;
             if (loading || endReached) return;
             loading = true;
 

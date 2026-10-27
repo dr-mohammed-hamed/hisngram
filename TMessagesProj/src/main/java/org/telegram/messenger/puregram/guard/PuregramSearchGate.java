@@ -3,6 +3,7 @@ package org.telegram.messenger.puregram.guard;
 import org.telegram.messenger.puregram.PuregramBridge;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_bots;
 
 /**
  * PuregramSearchGate: central choke-point for global search blocking.
@@ -19,7 +20,8 @@ public final class PuregramSearchGate {
         return object instanceof TLRPC.TL_messages_searchGlobal
                 || object instanceof TLRPC.TL_contacts_search
                 || object instanceof TLRPC.TL_channels_searchPosts
-                || object instanceof TLRPC.TL_contacts_getSponsoredPeers;
+                || object instanceof TLRPC.TL_contacts_getSponsoredPeers
+                || object instanceof TL_bots.getPopularAppBots;
     }
 
     public static boolean isLocalAllowedRequest(TLObject object) {
@@ -28,6 +30,9 @@ public final class PuregramSearchGate {
     }
 
     public static boolean shouldBlock(TLObject object) {
+        if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
+            return true;
+        }
         return PuregramBridge.isGlobalSearchDisabled() && isGlobalSearchRequest(object) && !isLocalAllowedRequest(object);
     }
 

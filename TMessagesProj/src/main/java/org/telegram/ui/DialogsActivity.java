@@ -13175,23 +13175,25 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(highlightFoundQuote(chatActivity, msg));
             }
         });
-        searchViewPager.botsSearchListView.setOnItemClickListener((view, position, x, y) -> {
-            Object obj = searchViewPager.botsSearchAdapter.getObject(position);
-            if (obj instanceof TLRPC.User) {
-                presentFragment(ProfileActivity.of(((TLRPC.User) obj).id));
-            } else if (obj instanceof MessageObject) {
-                MessageObject msg = (MessageObject) obj;
-                Bundle args = new Bundle();
-                if (msg.getDialogId() >= 0) {
-                    args.putLong("user_id", msg.getDialogId());
-                } else {
-                    args.putLong("chat_id", -msg.getDialogId());
+        if (searchViewPager.botsSearchListView != null) {
+            searchViewPager.botsSearchListView.setOnItemClickListener((view, position, x, y) -> {
+                Object obj = searchViewPager.botsSearchAdapter.getObject(position);
+                if (obj instanceof TLRPC.User) {
+                    presentFragment(ProfileActivity.of(((TLRPC.User) obj).id));
+                } else if (obj instanceof MessageObject) {
+                    MessageObject msg = (MessageObject) obj;
+                    Bundle args = new Bundle();
+                    if (msg.getDialogId() >= 0) {
+                        args.putLong("user_id", msg.getDialogId());
+                    } else {
+                        args.putLong("chat_id", -msg.getDialogId());
+                    }
+                    args.putInt("message_id", msg.getId());
+                    ChatActivity chatActivity = new ChatActivity(args);
+                    presentFragment(highlightFoundQuote(chatActivity, msg));
                 }
-                args.putInt("message_id", msg.getId());
-                ChatActivity chatActivity = new ChatActivity(args);
-                presentFragment(highlightFoundQuote(chatActivity, msg));
-            }
-        });
+            });
+        }
         searchViewPager.hashtagSearchListView.setOnItemClickListener((view, position) -> {
             UItem item = searchViewPager.hashtagSearchAdapter.getItem(position);
             if (item.object instanceof MessageObject) {
@@ -13214,22 +13216,24 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 presentFragment(new MediaActivity(args, null));
             }
         });
-        searchViewPager.botsSearchListView.setOnItemLongClickListener((view, position) -> {
-            Object obj = searchViewPager.botsSearchAdapter.getTopPeerObject(position);
-            if (obj instanceof TLRPC.User) {
-                final TLRPC.User user = (TLRPC.User) obj;
-                new AlertDialog.Builder(getContext(), resourceProvider)
-                    .setTitle(getString(R.string.AppsClearSearch))
-                    .setMessage(formatString(R.string.AppsClearSearchAlert, "\"" + UserObject.getUserName(user) + "\""))
-                    .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
-                    .setPositiveButton(LocaleController.getString(R.string.Remove), (di, w) -> {
-                        getMediaDataController().removeWebapp(user.id);
-                    })
-                    .makeRed(DialogInterface.BUTTON_POSITIVE)
-                    .show();
-            }
-            return false;
-        });
+        if (searchViewPager.botsSearchListView != null) {
+            searchViewPager.botsSearchListView.setOnItemLongClickListener((view, position) -> {
+                Object obj = searchViewPager.botsSearchAdapter.getTopPeerObject(position);
+                if (obj instanceof TLRPC.User) {
+                    final TLRPC.User user = (TLRPC.User) obj;
+                    new AlertDialog.Builder(getContext(), resourceProvider)
+                        .setTitle(getString(R.string.AppsClearSearch))
+                        .setMessage(formatString(R.string.AppsClearSearchAlert, "\"" + UserObject.getUserName(user) + "\""))
+                        .setNegativeButton(LocaleController.getString(R.string.Cancel), null)
+                        .setPositiveButton(LocaleController.getString(R.string.Remove), (di, w) -> {
+                            getMediaDataController().removeWebapp(user.id);
+                        })
+                        .makeRed(DialogInterface.BUTTON_POSITIVE)
+                        .show();
+                }
+                return false;
+            });
+        }
         searchViewPager.searchListView.setOnItemClickListener((view, position, x, y) -> {
             Object item = searchViewPager.dialogsSearchAdapter.getItem(position);
             if (item instanceof TLRPC.TL_sponsoredPeer) {

@@ -100,7 +100,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     public FrameLayout botsSearchContainer;
     public StickerEmptyView botsEmptyView;
     private LinearLayoutManager botsSearchLayoutManager;
-    public final @NonNull RecyclerListView botsSearchListView;
+    public RecyclerListView botsSearchListView;
     public DialogsBotsAdapter botsSearchAdapter;
 
     public boolean postsAreNew;
@@ -456,78 +456,80 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         channelsSearchListView.addEdgeEffectListener(this::invalidateBlur);
 
 
-        botsSearchContainer = new FrameLayout(context);
+        if (!org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            botsSearchContainer = new FrameLayout(context);
 
-        botsItemAnimator = new DefaultItemAnimator() {
-            @Override
-            protected void onMoveAnimationUpdate(RecyclerView.ViewHolder holder) {
-                super.onMoveAnimationUpdate(holder);
-                invalidate();
-            }
-        };
-        botsItemAnimator.setSupportsChangeAnimations(false);
-        botsItemAnimator.setDelayAnimations(false);
-        botsItemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
-        botsItemAnimator.setDurations(350);
-
-        botsSearchListView = new RecyclerListView(context);
-        botsSearchListView.setItemAnimator(botsItemAnimator);
-        botsSearchListView.setPivotY(0);
-        botsSearchListView.setClipToPadding(false);
-        botsSearchListView.setVerticalScrollBarEnabled(true);
-        botsSearchListView.setInstantClick(true);
-        botsSearchListView.setVerticalScrollbarPosition(LocaleController.isRTL ? RecyclerListView.SCROLLBAR_POSITION_LEFT : RecyclerListView.SCROLLBAR_POSITION_RIGHT);
-        botsSearchListView.setLayoutManager(botsSearchLayoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
-        botsSearchListView.setAnimateEmptyView(true, RecyclerListView.EMPTY_VIEW_ANIMATION_TYPE_ALPHA);
-
-        loadingView = new FlickerLoadingView(context);
-        loadingView.setViewType(1);
-        botsEmptyView = new StickerEmptyView(context, loadingView, StickerEmptyView.STICKER_TYPE_SEARCH) {
-            @Override
-            public void setVisibility(int visibility) {
-                if (noMediaFiltersSearchView.getTag() != null) {
-                    super.setVisibility(View.GONE);
-                    return;
+            botsItemAnimator = new DefaultItemAnimator() {
+                @Override
+                protected void onMoveAnimationUpdate(RecyclerView.ViewHolder holder) {
+                    super.onMoveAnimationUpdate(holder);
+                    invalidate();
                 }
-                super.setVisibility(visibility);
-            }
-        };
-        botsEmptyView.title.setText(getString(R.string.NoResult));
-        botsEmptyView.subtitle.setVisibility(View.GONE);
-        botsEmptyView.setVisibility(View.GONE);
-        botsEmptyView.addView(loadingView, 0);
-        botsEmptyView.showProgress(true, false);
-        botsSearchContainer.addView(botsEmptyView);
-        botsSearchContainer.addView(botsSearchListView);
-        botsSearchListView.setEmptyView(botsEmptyView);
-        botsSearchListView.setAdapter(botsSearchAdapter = new DialogsBotsAdapter(botsSearchListView, context, currentAccount, folderId, false, null) {
-            @Override
-            public void update(boolean animated) {
-                super.update(animated);
-                botsEmptyView.showProgress(loadingMessages || loadingBots || searchMessages == null || !searchMessages.isEmpty(), animated);
-                botsEmptyView.title.setText(getString(R.string.NoResult));
-                botsEmptyView.subtitle.setVisibility(View.GONE);
-            }
+            };
+            botsItemAnimator.setSupportsChangeAnimations(false);
+            botsItemAnimator.setDelayAnimations(false);
+            botsItemAnimator.setInterpolator(CubicBezierInterpolator.EASE_OUT_QUINT);
+            botsItemAnimator.setDurations(350);
 
-            @Override
-            protected void hideKeyboard() {
-                AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
-            }
-        });
-        botsSearchListView.setOnScrollListener(new RecyclerView.OnScrollListener() {
-            @Override
-            public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
-                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+            botsSearchListView = new RecyclerListView(context);
+            botsSearchListView.setItemAnimator(botsItemAnimator);
+            botsSearchListView.setPivotY(0);
+            botsSearchListView.setClipToPadding(false);
+            botsSearchListView.setVerticalScrollBarEnabled(true);
+            botsSearchListView.setInstantClick(true);
+            botsSearchListView.setVerticalScrollbarPosition(LocaleController.isRTL ? RecyclerListView.SCROLLBAR_POSITION_LEFT : RecyclerListView.SCROLLBAR_POSITION_RIGHT);
+            botsSearchListView.setLayoutManager(botsSearchLayoutManager = new LinearLayoutManager(context, LinearLayoutManager.VERTICAL, false));
+            botsSearchListView.setAnimateEmptyView(true, RecyclerListView.EMPTY_VIEW_ANIMATION_TYPE_ALPHA);
+
+            loadingView = new FlickerLoadingView(context);
+            loadingView.setViewType(1);
+            botsEmptyView = new StickerEmptyView(context, loadingView, StickerEmptyView.STICKER_TYPE_SEARCH) {
+                @Override
+                public void setVisibility(int visibility) {
+                    if (noMediaFiltersSearchView.getTag() != null) {
+                        super.setVisibility(View.GONE);
+                        return;
+                    }
+                    super.setVisibility(visibility);
+                }
+            };
+            botsEmptyView.title.setText(getString(R.string.NoResult));
+            botsEmptyView.subtitle.setVisibility(View.GONE);
+            botsEmptyView.setVisibility(View.GONE);
+            botsEmptyView.addView(loadingView, 0);
+            botsEmptyView.showProgress(true, false);
+            botsSearchContainer.addView(botsEmptyView);
+            botsSearchContainer.addView(botsSearchListView);
+            botsSearchListView.setEmptyView(botsEmptyView);
+            botsSearchListView.setAdapter(botsSearchAdapter = new DialogsBotsAdapter(botsSearchListView, context, currentAccount, folderId, false, null) {
+                @Override
+                public void update(boolean animated) {
+                    super.update(animated);
+                    botsEmptyView.showProgress(loadingMessages || loadingBots || searchMessages == null || !searchMessages.isEmpty(), animated);
+                    botsEmptyView.title.setText(getString(R.string.NoResult));
+                    botsEmptyView.subtitle.setVisibility(View.GONE);
+                }
+
+                @Override
+                protected void hideKeyboard() {
                     AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
                 }
-            }
-            @Override
-            public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
-                botsSearchAdapter.checkBottom();
-                onPageScrolled(dx, dy);
-            }
-        });
-        botsSearchListView.addEdgeEffectListener(this::invalidateBlur);
+            });
+            botsSearchListView.setOnScrollListener(new RecyclerView.OnScrollListener() {
+                @Override
+                public void onScrollStateChanged(RecyclerView recyclerView, int newState) {
+                    if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                        AndroidUtilities.hideKeyboard(fragment.getParentActivity().getCurrentFocus());
+                    }
+                }
+                @Override
+                public void onScrolled(RecyclerView recyclerView, int dx, int dy) {
+                    botsSearchAdapter.checkBottom();
+                    onPageScrolled(dx, dy);
+                }
+            });
+            botsSearchListView.addEdgeEffectListener(this::invalidateBlur);
+        }
 
         hashtagSearchContainer = new FrameLayout(context);
 
@@ -1288,7 +1290,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
         }
 
         setPagesPaddings(channelsSearchContainer, channelsSearchListView, pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
-        setPagesPaddings(botsSearchContainer, botsSearchListView, pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
+        if (botsSearchContainer != null) {
+            setPagesPaddings(botsSearchContainer, botsSearchListView, pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
+        }
         setPagesPaddings(hashtagSearchContainer, hashtagSearchListView, pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
         postsSearchContainer.setPagesPaddings(pagesPaddingTop, pagesPaddingBottom, doNotRequestLayout);
         if (downloadsContainer != null) {
@@ -1408,9 +1412,11 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             .createObserversGroup(this)
             .add(NotificationCenter.channelRecommendationsLoaded)
             .add(NotificationCenter.dialogDeleted)
-            .add(NotificationCenter.dialogsNeedReload)
-            .add(NotificationCenter.reloadWebappsHints)
-            .add(NotificationCenter.storiesListUpdated);
+            .add(NotificationCenter.dialogsNeedReload);
+        if (!org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            observersGroup.add(NotificationCenter.reloadWebappsHints);
+        }
+        observersGroup.add(NotificationCenter.storiesListUpdated);
 
         attached = true;
 
@@ -1443,7 +1449,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             channelsSearchAdapter.updateMyChannels();
             channelsSearchAdapter.update(true);
         } else if (id == NotificationCenter.reloadWebappsHints) {
-            botsSearchAdapter.update(true);
+            if (botsSearchAdapter != null) {
+                botsSearchAdapter.update(true);
+            }
         } else if (id == NotificationCenter.storiesListUpdated) {
             if (args[0] == hashtagSearchAdapter.list) {
                 hashtagSearchAdapter.update(true);
@@ -1469,7 +1477,12 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
     }
 
     public void showDownloads() {
-        setPosition((expandedPublicPosts ? 1 : 0) + 5);
+        for (int i = 0; i < viewPagerAdapter.items.size(); i++) {
+            if (viewPagerAdapter.items.get(i).type == ViewPagerAdapter.DOWNLOADS_TYPE) {
+                setPosition(i);
+                return;
+            }
+        }
     }
 
     public int getPositionForType(int initialSearchType) {
@@ -1549,7 +1562,9 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
                 items.add(new Item(PUBLIC_POSTS_TYPE));
             }
             items.add(new Item(CHANNELS_TYPE));
-            items.add(new Item(BOTS_TYPE));
+            if (!org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+                items.add(new Item(BOTS_TYPE));
+            }
             items.add(new Item(POSTS_TYPE));
             if (!showOnlyDialogsAdapter) {
                 Item item = new Item(FILTER_TYPE);
@@ -1668,7 +1683,7 @@ public class SearchViewPager extends ViewPagerFixed implements FilteredSearchVie
             if (items.get(position).type == POSTS_TYPE) {
                 return 6;
             }
-            return items.get(position).type + position;
+            return 10 + position;
         }
 
         @Override

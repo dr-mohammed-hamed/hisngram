@@ -285,13 +285,25 @@ public final class PuregramScanUIHelper {
                     mc.loadMessages(canonicalId, 0, true, 30, 0, 0, true, 0, classGuid, 2, 0, 0, 0, 0, 0, false);
                     mc.loadFullChat(chat.id, 0, true);
                 }
-                if (!(fragment instanceof ChatActivity)) {
+                if (fragment instanceof ChatActivity) {
+                    ChatActivity ca = (ChatActivity) fragment;
+                    if (ca.avatarContainer != null) {
+                        ca.avatarContainer.checkAndUpdateAvatar();
+                    }
+                } else {
                     Bundle args = new Bundle();
                     args.putLong("chat_id", chat.id);
                     fragment.presentFragment(new ChatActivity(args));
                 }
             });
-            builder.setNegativeButton("إغلاق", null);
+            builder.setNegativeButton("إغلاق", (dialog, which) -> {
+                if (fragment instanceof ChatActivity) {
+                    ChatActivity ca = (ChatActivity) fragment;
+                    if (ca.avatarContainer != null) {
+                        ca.avatarContainer.checkAndUpdateAvatar();
+                    }
+                }
+            });
         }
         fragment.showDialog(builder.create());
     }
@@ -584,13 +596,25 @@ public final class PuregramScanUIHelper {
                     mc.loadMessages(bot.id, 0, true, 30, 0, 0, true, 0, classGuid, 2, 0, 0, 0, 0, 0, false);
                     mc.loadFullUser(bot, classGuid, true);
                 }
-                if (!(fragment instanceof ChatActivity)) {
+                if (fragment instanceof ChatActivity) {
+                    ChatActivity ca = (ChatActivity) fragment;
+                    if (ca.avatarContainer != null) {
+                        ca.avatarContainer.checkAndUpdateAvatar();
+                    }
+                } else {
                     Bundle args = new Bundle();
                     args.putLong("user_id", bot.id);
                     fragment.presentFragment(new ChatActivity(args));
                 }
             });
-            builder.setNegativeButton("إغلاق", null);
+            builder.setNegativeButton("إغلاق", (dialog, which) -> {
+                if (fragment instanceof ChatActivity) {
+                    ChatActivity ca = (ChatActivity) fragment;
+                    if (ca.avatarContainer != null) {
+                        ca.avatarContainer.checkAndUpdateAvatar();
+                    }
+                }
+            });
         }
         fragment.showDialog(builder.create());
     }

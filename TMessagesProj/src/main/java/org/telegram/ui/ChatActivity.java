@@ -3445,6 +3445,9 @@ public class ChatActivity extends BaseFragment implements
             } else if (currentUser != null) {
                 getMessagesController().loadFullUser(currentUser, classGuid, true);
             }
+            if (avatarContainer != null) {
+                avatarContainer.checkAndUpdateAvatar();
+            }
         });
     }
 
@@ -22784,6 +22787,9 @@ public class ChatActivity extends BaseFragment implements
                 long prevLinkedChatId = chatInfo != null ? chatInfo.linked_chat_id : 0;
                 chatInfo = chatFull;
                 gotChatInfo();
+                if (avatarContainer != null) {
+                    avatarContainer.checkAndUpdateAvatar();
+                }
                 if (ChatObject.isBoostSupported(currentChat) && !ChatObject.isMonoForum(currentChat) /*chatMode != MODE_SUGGESTIONS*/) {
                     getMessagesController().getBoostsController().getBoostsStats(dialog_id, boostsStatus -> {
                         if (boostsStatus == null) {
@@ -24161,6 +24167,9 @@ public class ChatActivity extends BaseFragment implements
                 updateGreetInfo();
                 updateBottomOverlay();
                 checkThemeEmoticonOrWallpaper();
+                if (avatarContainer != null) {
+                    avatarContainer.checkAndUpdateAvatar();
+                }
                 if (chatActivityEnterView != null) {
                     chatActivityEnterView.checkChannelRights();
                     chatActivityEnterView.updateGiftButton(true);

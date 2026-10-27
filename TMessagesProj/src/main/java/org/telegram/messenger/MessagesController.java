@@ -23303,6 +23303,64 @@ public class MessagesController extends BaseController implements NotificationCe
                     return;
                 }
             }
+            // Puregram pre-open gate for Bots (fail-closed, manual-scan-only).
+            // Matches channel pre-open gate above: blocks opening ChatActivity (type!=0)
+            // or ProfileActivity (type==0) unless verdict is ALLOWED.
+            if (user != null && ChannelAccessGate.isBotInScope(user)) {
+                long botId = ChannelAccessGate.canonicalIdForBot(user);
+                final long profileGateId = botId;
+                final TLRPC.User profileUser = user;
+                final TLRPC.Chat profileChat = chat;
+                final BaseFragment profileFragment = fragment;
+                final int profileType = type;
+                final boolean profileCloseLast = closeLast;
+                ChannelAccessGate.Verdict gateVerdict = ChannelAccessGate.decideBot(profileGateId, user.username, user);
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED || gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                    showPuregramGateDialog(fragment, user, gateVerdict);
+                    return;
+                }
+                if (gateVerdict == ChannelAccessGate.Verdict.UNKNOWN || gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
+                    if (pendingGatePresent.putIfAbsent(profileGateId, Boolean.TRUE) != null) {
+                        return;
+                    }
+                    final String profileUsername = user.username;
+                    CloudFetchCallback profileCb = new CloudFetchCallback() {
+                        @Override
+                        public void onResult(ChannelStatus status, String liveReason) {
+                            pendingGatePresent.remove(profileGateId);
+                            if (status == ChannelStatus.ALLOWED) {
+                                AndroidUtilities.runOnUIThread(() -> {
+                                    try {
+                                        openChatOrProfileWith(profileUser, profileChat, profileFragment, profileType, profileCloseLast);
+                                    } catch (Exception e) {
+                                        FileLog.e(e);
+                                    }
+                                });
+                            } else {
+                                final ChannelAccessGate.Verdict liveVerdict =
+                                        status == ChannelStatus.BLOCKED ? ChannelAccessGate.Verdict.BLOCKED
+                                                : status == ChannelStatus.REVIEW ? ChannelAccessGate.Verdict.REVIEW
+                                                : ChannelAccessGate.Verdict.UNKNOWN;
+                                AndroidUtilities.runOnUIThread(() ->
+                                        showPuregramGateDialog(profileFragment, profileUser, liveVerdict));
+                            }
+                        }
+
+                        @Override
+                        public void onError(String error) {
+                            pendingGatePresent.remove(profileGateId);
+                            AndroidUtilities.runOnUIThread(() ->
+                                    showPuregramGateDialog(profileFragment, profileUser, ChannelAccessGate.Verdict.SYNCING));
+                        }
+                    };
+                    if (gateVerdict == ChannelAccessGate.Verdict.UNKNOWN) {
+                        CloudChannelSaver.queryWithTtl(profileGateId, profileUsername, profileCb);
+                    } else {
+                        ChannelAccessGate.queryLive(profileGateId, profileUsername, profileCb);
+                    }
+                    return;
+                }
+            }
             Bundle args = new Bundle();
             if (chat != null) {
                 args.putLong("chat_id", chat.id);
