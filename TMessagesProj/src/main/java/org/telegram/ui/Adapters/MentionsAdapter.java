@@ -130,7 +130,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     private int lastPosition;
     private ArrayList<MessageObject> messages;
     private boolean needUsernames = true;
-    private boolean needBotContext = true;
+    private boolean needBotContext = !org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled();
     private boolean isDarkTheme;
     private int botsCount;
     private boolean inlineMediaEnabled = true;
@@ -477,7 +477,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
             contextQueryReqid = 0;
         }
         foundContextBot = null;
+        searchResultBotContext = null;
         searchResultBotContextSwitch = null;
+        searchResultBotWebViewSwitch = null;
         inlineMediaEnabled = true;
         searchingContextUsername = null;
         searchingContextQuery = null;
@@ -514,7 +516,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     public void setNeedBotContext(boolean value) {
-        needBotContext = value;
+        needBotContext = value && !org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled();
     }
 
     public void setBotInfo(LongSparseArray<TL_bots.BotInfo> info) {
@@ -562,12 +564,16 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
         locationProvider.stop();
         if (user != null && user.bot && user.bot_inline_placeholder != null) {
             if (org.telegram.messenger.puregram.PuregramBridge.shouldBlockInlineBot(user.id, user.username)) {
+                searchingContextQuery = null;
                 foundContextBot = null;
+                searchResultBotContext = null;
                 searchResultBotContextSwitch = null;
+                searchResultBotWebViewSwitch = null;
                 inlineMediaEnabled = true;
                 noUserName = true;
                 if (delegate != null) {
                     delegate.onContextSearch(false);
+                    delegate.needChangePanelVisibility(false);
                 }
                 return;
             }
@@ -688,6 +694,31 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
 //    }
 
     private void searchForContextBot(final String username, final String query) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled()) {
+            if (contextQueryRunnable != null) {
+                AndroidUtilities.cancelRunOnUIThread(contextQueryRunnable);
+                contextQueryRunnable = null;
+            }
+            if (contextUsernameReqid != 0) {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(contextUsernameReqid, true);
+                contextUsernameReqid = 0;
+            }
+            if (contextQueryReqid != 0) {
+                ConnectionsManager.getInstance(currentAccount).cancelRequest(contextQueryReqid, true);
+                contextQueryReqid = 0;
+            }
+            foundContextBot = null;
+            searchingContextUsername = null;
+            searchingContextQuery = null;
+            searchResultBotContext = null;
+            searchResultBotContextSwitch = null;
+            searchResultBotWebViewSwitch = null;
+            if (delegate != null) {
+                delegate.onContextSearch(false);
+                delegate.needChangePanelVisibility(false);
+            }
+            return;
+        }
         if (foundContextBot != null && foundContextBot.username != null && foundContextBot.username.equals(username) && searchingContextQuery != null && searchingContextQuery.equals(query)) {
             return;
         }
@@ -847,8 +878,14 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
             return;
         }
         if (org.telegram.messenger.puregram.PuregramBridge.shouldBlockInlineBot(user.id, user.username)) {
+            searchingContextQuery = null;
+            foundContextBot = null;
+            searchResultBotContext = null;
+            searchResultBotContextSwitch = null;
+            searchResultBotWebViewSwitch = null;
             if (delegate != null) {
                 delegate.onContextSearch(false);
+                delegate.needChangePanelVisibility(false);
             }
             return;
         }
@@ -1141,7 +1178,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
                 delegate.needChangePanelVisibility(false);
                 visibleByStickersSearch = false;
             }
-        } else if (!usernameOnly && needBotContext && text.charAt(0) == '@') {
+        } else if (!usernameOnly && needBotContext && !org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled() && text.charAt(0) == '@') {
             int index = text.indexOf(' ');
             int len = text.length();
             String username = null;
@@ -1288,7 +1325,7 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
             }
 
             final ArrayList<TLRPC.TL_topPeer> inlineBots = sortAndDeduplicateTopPeers(bots);
-            if (!usernameOnly && needBotContext && dogPostion == 0 && !inlineBots.isEmpty()) {
+            if (!usernameOnly && needBotContext && !org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled() && dogPostion == 0 && !inlineBots.isEmpty()) {
                 int count = 0;
                 for (int a = 0; a < inlineBots.size(); a++) {
                     TLRPC.User user = messagesController.getUser(inlineBots.get(a).peer.user_id);

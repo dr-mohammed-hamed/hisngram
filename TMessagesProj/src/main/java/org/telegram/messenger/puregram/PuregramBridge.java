@@ -219,7 +219,8 @@ public final class PuregramBridge {
     }
 
     public static boolean shouldBlockInlineBot(long botId, String username) {
-        if (botId <= 0) return false;
+        if (areInlineBotsDisabled()) return true;
+        if (botId <= 0) return true;
         if (ContentGuardManager.isBypassModeForChannel(botId) || ContentGuardManager.getInstance().isScanning(botId)) return false;
         return !ContentGuardManager.getInstance().isAccessAllowedBlocking(botId, username);
     }
@@ -302,6 +303,7 @@ public final class PuregramBridge {
     }
 
     // 7. تعطيل مسارات الالتفاف
+    public static boolean areInlineBotsDisabled() { return true; }
     public static boolean areMiniAppsDisabled() { return true; }
     public static boolean isGlobalSearchDisabled() { return true; }
     public static boolean isHashtagSearchDisabled() { return true; }

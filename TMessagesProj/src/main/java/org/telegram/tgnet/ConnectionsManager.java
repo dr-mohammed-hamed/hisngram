@@ -379,7 +379,7 @@ public class ConnectionsManager extends BaseController {
 
     public int sendRequestSync(final TLObject object, final RequestDelegate onComplete, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
         if (object != null && org.telegram.messenger.puregram.guard.PuregramSearchGate.shouldBlock(object)) {
-            TLRPC.TL_error err = org.telegram.messenger.puregram.guard.PuregramSearchGate.blockedError();
+            TLRPC.TL_error err = org.telegram.messenger.puregram.guard.PuregramSearchGate.blockedError(object);
             if (onComplete != null) {
                 Utilities.stageQueue.postRunnable(() -> onComplete.run(null, err));
             }
@@ -392,7 +392,7 @@ public class ConnectionsManager extends BaseController {
 
     public int sendRequest(final TLObject object, final RequestDelegate onComplete, final RequestDelegateTimestamp onCompleteTimestamp, final QuickAckDelegate onQuickAck, final WriteToSocketDelegate onWriteToSocket, final int flags, final int datacenterId, final int connectionType, final boolean immediate) {
         if (object != null && org.telegram.messenger.puregram.guard.PuregramSearchGate.shouldBlock(object)) {
-            TLRPC.TL_error err = org.telegram.messenger.puregram.guard.PuregramSearchGate.blockedError();
+            TLRPC.TL_error err = org.telegram.messenger.puregram.guard.PuregramSearchGate.blockedError(object);
             if (onComplete != null) {
                 Utilities.stageQueue.postRunnable(() -> onComplete.run(null, err));
             } else if (onCompleteTimestamp != null) {

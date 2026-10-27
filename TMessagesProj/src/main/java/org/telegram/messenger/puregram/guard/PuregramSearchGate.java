@@ -24,6 +24,13 @@ public final class PuregramSearchGate {
                 || object instanceof TL_bots.getPopularAppBots;
     }
 
+    public static boolean isInlineBotRequest(TLObject object) {
+        return object instanceof TLRPC.TL_messages_getInlineBotResults
+                || object instanceof TLRPC.TL_messages_sendInlineBotResult
+                || object instanceof TLRPC.TL_messages_editInlineBotMessage
+                || object instanceof TLRPC.TL_messages_getPreparedInlineMessage;
+    }
+
     public static boolean isLocalAllowedRequest(TLObject object) {
         return object instanceof TLRPC.TL_messages_search
                 || object instanceof TLRPC.TL_channels_getParticipants;
@@ -33,13 +40,26 @@ public final class PuregramSearchGate {
         if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
             return true;
         }
+        if (PuregramBridge.areInlineBotsDisabled() && isInlineBotRequest(object)) {
+            return true;
+        }
         return PuregramBridge.isGlobalSearchDisabled() && isGlobalSearchRequest(object) && !isLocalAllowedRequest(object);
     }
 
-    public static TLRPC.TL_error blockedError() {
+    public static TLRPC.TL_error blockedError(TLObject object) {
         TLRPC.TL_error err = new TLRPC.TL_error();
         err.code = 400;
-        err.text = "GLOBAL_SEARCH_DISABLED";
+        if (isInlineBotRequest(object)) {
+            err.text = "INLINE_BOTS_DISABLED";
+        } else if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
+            err.text = "MINI_APPS_DISABLED";
+        } else {
+            err.text = "GLOBAL_SEARCH_DISABLED";
+        }
         return err;
+    }
+
+    public static TLRPC.TL_error blockedError() {
+        return blockedError(null);
     }
 }

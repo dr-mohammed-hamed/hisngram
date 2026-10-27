@@ -11595,6 +11595,9 @@ public class ChatActivityEnterView extends FrameLayout implements
         } else if (TLKeyboardHelper.isType(button, TL_keyboard.TL_inlineButtonTypeCallback.class) || TLKeyboardHelper.isType(button, TL_keyboard.TL_inlineButtonTypeGame.class) || TLKeyboardHelper.isType(button, TL_keyboard.TL_inlineButtonTypeBuy.class) || TLKeyboardHelper.isType(button, TL_keyboard.TL_inlineButtonTypeUrlAuth.class)) {
             SendMessagesHelper.getInstance(currentAccount).sendCallback(true, messageObject, button, parentFragment);
         } else if (buttonTypeSwitchInline != null) {
+            if (org.telegram.messenger.puregram.PuregramBridge.areInlineBotsDisabled()) {
+                return true;
+            }
             if (parentFragment.processSwitchButton(buttonTypeSwitchInline)) {
                 return true;
             }
