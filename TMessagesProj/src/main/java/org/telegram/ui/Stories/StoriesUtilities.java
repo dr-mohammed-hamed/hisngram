@@ -95,6 +95,10 @@ public class StoriesUtilities {
     private final static RectF rectTmp = new RectF();
 
     public static void drawAvatarWithStory(long dialogId, Canvas canvas, ImageReceiver avatarImage, AvatarStoryParams params) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            drawAvatarWithStory(dialogId, canvas, avatarImage, false, params);
+            return;
+        }
         StoriesController storiesController = MessagesController.getInstance(UserConfig.selectedAccount).getStoriesController();
         boolean hasStories = storiesController.hasStories(dialogId);
         drawAvatarWithStory(dialogId, canvas, avatarImage, UserConfig.getInstance(UserConfig.selectedAccount).getClientUserId() != dialogId && hasStories, params);
@@ -118,6 +122,23 @@ public class StoriesUtilities {
     };
 
     public static void drawAvatarWithStory(long dialogId, Canvas canvas, ImageReceiver avatarImage, boolean hasStories, AvatarStoryParams params) {
+        if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            if (avatarImage != null && canvas != null) {
+                float scale = (params != null && params.buttonBounce != null) ? params.buttonBounce.getScale(0.08f) : 1f;
+                if (params != null && params.originalAvatarRect != null && !params.originalAvatarRect.isEmpty()) {
+                    avatarImage.setImageCoords(params.originalAvatarRect);
+                    if (scale != 1f) {
+                        canvas.save();
+                        canvas.scale(scale, scale, params.originalAvatarRect.centerX(), params.originalAvatarRect.centerY());
+                        avatarImage.draw(canvas);
+                        canvas.restore();
+                        return;
+                    }
+                }
+                avatarImage.draw(canvas);
+            }
+            return;
+        }
         StoriesController storiesController = MessagesController.getInstance(UserConfig.selectedAccount).getStoriesController();
         boolean animated = params.animate;
         if (params.dialogId != dialogId) {

@@ -1080,7 +1080,10 @@ public class NotificationsController extends BaseController implements Notificat
                     }
                     continue;
                 }
-                if (messageObject.isStoryPush) {
+                if (messageObject.isStoryPush || messageObject.isLiveStoryPush || messageObject.isStoryReactionPush || messageObject.isStoryMentionPush) {
+                    if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+                        continue;
+                    }
                     long date = messageObject.messageOwner == null ? System.currentTimeMillis() : messageObject.messageOwner.date * 1000L;
                     long dialogId = messageObject.getDialogId();
                     int id = messageObject.getId();
@@ -1690,7 +1693,7 @@ public class NotificationsController extends BaseController implements Notificat
                 }
             }
 
-            if (storyPushes != null) {
+            if (storyPushes != null && org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
                 for (StoryNotification notification : storyPushes) {
                     long dialogId = notification.dialogId;
                     StoryNotification oldNotification = storyPushMessagesDict.get(dialogId);
@@ -4183,7 +4186,10 @@ public class NotificationsController extends BaseController implements Notificat
 
             long dialog_id = lastMessageObject.getDialogId();
             long topicId = MessageObject.getTopicId(currentAccount, lastMessageObject.messageOwner, getMessagesController().isForum(lastMessageObject));
-            boolean story = lastMessageObject.isStoryPush;
+            boolean story = lastMessageObject.isStoryPush || lastMessageObject.isLiveStoryPush || lastMessageObject.isStoryReactionPush || lastMessageObject.isStoryMentionPush;
+            if (story && !org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+                return;
+            }
 
             boolean isChannel = false;
             long override_dialog_id = dialog_id;

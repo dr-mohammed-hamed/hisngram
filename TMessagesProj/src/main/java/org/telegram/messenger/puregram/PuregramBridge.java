@@ -11,12 +11,14 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelStatus;
 import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.ui.PuregramScanUIHelper;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.BaseFragment;
@@ -182,6 +184,17 @@ public final class PuregramBridge {
 
     // 2. التحقق من أمان تنزيل الوسائط وبث الفيديو المباشر
     public static boolean shouldBlockDownload(Object parentObject) {
+        if (!PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+            if (parentObject instanceof TL_stories.StoryItem || parentObject instanceof TLRPC.TL_messageMediaStory) {
+                return true;
+            }
+            if (parentObject instanceof MessageObject) {
+                MessageObject mo = (MessageObject) parentObject;
+                if (mo.isStory() || (mo.messageOwner != null && mo.messageOwner.media != null && mo.messageOwner.media.storyItem != null)) {
+                    return true;
+                }
+            }
+        }
         if (parentObject instanceof MessageObject) {
             MessageObject mo = (MessageObject) parentObject;
             // 1. Check if the message originates or is forwarded from a blocked/reviewed channel (regardless of destination chat)

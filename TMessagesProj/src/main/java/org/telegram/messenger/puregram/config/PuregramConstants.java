@@ -15,6 +15,9 @@ public final class PuregramConstants {
     public static final String KEY_CLOUD_URL = "cloud_url";
     public static final String KEY_CLOUD_KEY = "cloud_key";
 
+    public static final String KEY_STORIES_FEATURE_ENABLED = "stories_feature_enabled";
+    public static final boolean DEFAULT_STORIES_FEATURE_ENABLED = false; // Decisively disabled
+
     public static final String PROVIDER_GEMINI = "Gemini";
     public static final String PROVIDER_GROQ = "Groq";
     public static final String PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible";

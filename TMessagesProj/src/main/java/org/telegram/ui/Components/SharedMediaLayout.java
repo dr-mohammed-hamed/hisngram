@@ -3839,7 +3839,7 @@ public class SharedMediaLayout extends FrameLayout implements NotificationCenter
     }
 
     protected boolean includeStories() {
-        return true;
+        return org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled();
     }
 
     protected boolean includeSavedDialogs() {
@@ -12547,6 +12547,11 @@ public class SharedMediaLayout extends FrameLayout implements NotificationCenter
     }
 
     public static TLRPC.ProfileTab getTab(int id, boolean isChannel) {
+        if (id == TAB_STORIES || id == TAB_ARCHIVED_STORIES) {
+            if (!org.telegram.messenger.puregram.config.PuregramConfig.getInstance().isStoriesFeatureEnabled()) {
+                return null;
+            }
+        }
         if (id != TAB_STORIES && id != TAB_GIFTS && !isChannel)
             return null;
         switch (id) {
