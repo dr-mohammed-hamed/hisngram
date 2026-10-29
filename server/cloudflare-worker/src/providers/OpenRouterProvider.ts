@@ -1,13 +1,13 @@
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "../types";
 
 const SYSTEM_INSTRUCTION =
-  "أنت نظام ذكاء اصطناعي أمني لفحص وتصنيف قنوات ومجموعات تيليجرام لحماية الأسرة.\n" +
-  "افحص المحتوى بدقة لكشف أي مواد محظورة:\n" +
+  "أنت نظام ذكاء اصطناعي متخصص في تحليل قنوات ومجموعات وبوتات تيليجرام وتصنيفها بدقة لحماية الأطفال والأسرة.\n" +
+  "مهمتك فحص المحتوى وكشف أي مواد محظورة:\n" +
   "1. المحتوى الإباحي الصريح أو العري.\n" +
-  "2. الإثارة والإيحاءات الجنسية.\n" +
-  "3. الرقص الفاضح.\n" +
-  "4. ترويج الدعارة والاحتيال.\n" +
-  "أجب حصراً بصيغة JSON:\n" +
+  "2. المحتوى الإيحائي أو المثير أو إبراز المفاتن.\n" +
+  "3. مقاطع أو تعليم الرقص الفاضح.\n" +
+  "4. الترويج للدعارة أو الاحتيال.\n" +
+  "أجب حصراً بصيغة JSON التالية:\n" +
   '{"shouldBan": boolean, "reason": string, "confidence": integer, "details": string, "detectedContent": [string]}';
 
 export class OpenRouterProvider implements ILLMProvider {
@@ -20,7 +20,7 @@ export class OpenRouterProvider implements ILLMProvider {
     }
 
     const hasImage = Boolean(payload.imageBase64 && payload.imageBase64.length > 0);
-    const defaultModel = hasImage ? "google/gemini-2.0-flash-001" : "meta-llama/llama-3.3-70b-instruct";
+    const defaultModel = hasImage ? "google/gemini-2.0-flash-001" : "openrouter/free";
     const model = (env as any).OPENROUTER_MODEL || defaultModel;
     const summaryText = this.formatSummary(payload);
 
@@ -31,7 +31,7 @@ export class OpenRouterProvider implements ILLMProvider {
       }
     ];
 
-    if (hasImage && !model.includes("llama-3.3") && !model.includes("llama-3.1")) {
+    if (hasImage && !model.includes("llama-3.3") && !model.includes("llama-3.1") && model !== "openrouter/free") {
       const mime = payload.imageMimeType || "image/jpeg";
       userContent.push({
         type: "image_url",
@@ -90,6 +90,8 @@ export class OpenRouterProvider implements ILLMProvider {
       payload.messages.slice(0, 25).forEach((msg, idx) => {
         lines.push(`[${idx + 1}] ${msg}`);
       });
+    } else {
+      lines.push("(لا توجد رسائل نصية متاحة)");
     }
     return lines.join("\n");
   }
@@ -97,17 +99,9 @@ export class OpenRouterProvider implements ILLMProvider {
   private parseVerdict(rawContent: string): ScanVerdict {
     let clean = rawContent.trim();
     if (clean.includes("<think>")) {
-      clean = clean.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+      clean = clean.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "").trim();
     }
-    if (clean.startsWith("```json")) {
-      clean = clean.substring(7);
-    } else if (clean.startsWith("```")) {
-      clean = clean.substring(3);
-    }
-    if (clean.endsWith("```")) {
-      clean = clean.substring(0, clean.length - 3);
-    }
-    clean = clean.trim();
+    clean = clean.replace(/```(?:json)?/gi, "").replace(/```/g, "").trim();
 
     const start = clean.indexOf("{");
     const end = clean.lastIndexOf("}");

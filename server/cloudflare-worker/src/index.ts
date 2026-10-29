@@ -5,8 +5,10 @@
 
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "./types";
 import { GroqProvider } from "./providers/GroqProvider";
+import { CerebrasProvider } from "./providers/CerebrasProvider";
 import { GeminiProvider } from "./providers/GeminiProvider";
 import { OpenRouterProvider } from "./providers/OpenRouterProvider";
+import { NvidiaNimProvider } from "./providers/NvidiaNimProvider";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -87,7 +89,8 @@ export default {
           status: "online",
           engine: "Cloudflare Workers + D1",
           version: "2.0.0",
-          features: ["inspect", "cache", "multi-provider-pipeline"]
+          features: ["inspect", "cache", "multi-provider-pipeline", "5-provider-cascade"],
+          providers: ["Groq", "Cerebras", "Gemini", "OpenRouter", "NvidiaNIM"]
         });
       }
 
@@ -139,8 +142,10 @@ export default {
         // 2b. Dispatch through Modular Multi-Provider Array Pipeline
         const providers: ILLMProvider[] = [
           new GroqProvider(),
+          new CerebrasProvider(),
           new GeminiProvider(),
-          new OpenRouterProvider()
+          new OpenRouterProvider(),
+          new NvidiaNimProvider()
         ];
 
         let finalVerdict: ScanVerdict | null = null;
