@@ -4314,6 +4314,11 @@ public class NotificationsController extends BaseController implements Notificat
                         }
                     }
                 }
+                if (dialog_id == 777000 || (lastMessageObject != null && lastMessageObject.getDialogId() == 777000)) {
+                    if (org.telegram.messenger.puregram.PuregramBridge.shouldRedactLoginCode(message) || org.telegram.messenger.puregram.PuregramBridge.isWebLoginAlert(message)) {
+                        message = "🛑 تنبيه أمني: محاولة تسجيل دخول إلى Telegram Web محظورة ومرفوضة.";
+                    }
+                }
                 mBuilder.setContentText(message);
                 if (!allowSummary) {
                     detailText = message;
@@ -5590,7 +5595,7 @@ public class NotificationsController extends BaseController implements Notificat
             NotificationCompat.Builder builder = new NotificationCompat.Builder(ApplicationLoader.applicationContext)
                     .setContentTitle(name)
                     .setSmallIcon(R.drawable.notification)
-                    .setContentText(text.toString())
+                    .setContentText(dialogKey.dialogId == 777000 && (org.telegram.messenger.puregram.PuregramBridge.shouldRedactLoginCode(text.toString()) || org.telegram.messenger.puregram.PuregramBridge.isWebLoginAlert(text.toString())) ? "🛑 تنبيه أمني: محاولة تسجيل دخول إلى Telegram Web محظورة ومرفوضة." : text.toString())
                     .setAutoCancel(true)
                     .setNumber(dialogKey.story ? storyPushMessages.size() : messageObjects.size())
                     .setColor(0xff11acfa)

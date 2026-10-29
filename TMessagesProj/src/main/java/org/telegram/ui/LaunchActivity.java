@@ -3223,7 +3223,13 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             progressDialog.dismiss();
                         } catch (Exception ignore) {
                         }
-                        if (!(response instanceof TLRPC.TL_authorization)) {
+                        if (response instanceof TLRPC.TL_authorization) {
+                            TLRPC.TL_authorization auth = (TLRPC.TL_authorization) response;
+                            if (!org.telegram.messenger.puregram.PuregramBridge.handleQrAuthResult(currentAccount, auth)) {
+                                AndroidUtilities.runOnUIThread(() -> AlertsCreator.showSimpleAlert(fragment, "تنبيه أمني من Puregram", "تم إلغاء الجلسة وطردها فوراً.\nغير مصرح بربط أجهزة الويب غير المعتمدة للحفاظ على النقاء العائلي."));
+                                return;
+                            }
+                        } else if (!(response instanceof TLRPC.TL_authorization)) {
                             AndroidUtilities.runOnUIThread(() -> AlertsCreator.showSimpleAlert(fragment, LocaleController.getString(R.string.AuthAnotherClient), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
                         }
                     }));
@@ -6973,6 +6979,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             Theme.checkAutoNightThemeConditions();
         }
         checkWasMutedByAdmin(true);
+        org.telegram.messenger.puregram.PuregramBridge.triggerSessionCheck(currentAccount, "LaunchActivity.onResume");
         //FileLog.d("UI resume time = " + (SystemClock.elapsedRealtime() - ApplicationLoader.startTime));
         NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.startAllHeavyOperations, 4096);
         MediaController.getInstance().setFeedbackView(feedbackView = actionBarLayout.getView(), true);

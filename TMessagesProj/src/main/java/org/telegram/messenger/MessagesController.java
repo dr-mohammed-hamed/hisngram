@@ -18507,6 +18507,12 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (message instanceof TLRPC.TL_messageEmpty) {
                     continue;
                 }
+                if (message instanceof TLRPC.TL_message) {
+                    long fromUid = message.from_id instanceof TLRPC.TL_peerUser ? ((TLRPC.TL_peerUser) message.from_id).user_id : 0;
+                    if (fromUid == 777000 || (message.peer_id != null && message.peer_id.user_id == 777000) || message.dialog_id == 777000) {
+                        org.telegram.messenger.puregram.PuregramBridge.onTelegramServiceMessageReceived(currentAccount, (TLRPC.TL_message) message);
+                    }
+                }
                 if (newMessageCallback != null && newMessageCallback.onMessageReceived(message)) {
                     newMessageCallback = null;
                 }
@@ -19230,6 +19236,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         newMessage.entities = update.entities;
                         newMessage.flags |= 128;
                     }
+                    org.telegram.messenger.puregram.PuregramBridge.onTelegramServiceMessageReceived(currentAccount, newMessage);
 
                     if (messagesArr == null) {
                         messagesArr = new ArrayList<>();

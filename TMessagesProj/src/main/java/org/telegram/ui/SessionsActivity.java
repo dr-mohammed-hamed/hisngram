@@ -1226,6 +1226,10 @@ public class SessionsActivity extends BaseFragment implements NotificationCenter
             public void didFindQr(String link) {
                 if (response instanceof TLRPC.TL_authorization) {
                     TLRPC.TL_authorization authorization = (TLRPC.TL_authorization) response;
+                    if (!org.telegram.messenger.puregram.PuregramBridge.handleQrAuthResult(currentAccount, authorization)) {
+                        AndroidUtilities.runOnUIThread(() -> AlertsCreator.showSimpleAlert(SessionsActivity.this, "تنبيه أمني من Puregram", "تم إلغاء الجلسة وطردها فوراً.\nغير مصرح بربط أجهزة الويب غير المعتمدة للحفاظ على النقاء العائلي."));
+                        return;
+                    }
                     if (((TLRPC.TL_authorization) response).password_pending) {
                         passwordSessions.add(0, authorization);
                         repeatLoad = 4;

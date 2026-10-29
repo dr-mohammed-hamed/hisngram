@@ -31,6 +31,7 @@ public final class PuregramConstants {
     public static final String CLOUD_CUSTOM_HTTP = "Custom-HTTP";
 
     public static final String DEFAULT_CLOUDFLARE_URL = "https://puregram-guard-api.workers.dev";
+    public static final int PUREGRAM_DESKTOP_UNIGRAM_API_ID = 20448456;
 
     public static final int MENU_SCAN_CHANNEL_ID = 9991;
 

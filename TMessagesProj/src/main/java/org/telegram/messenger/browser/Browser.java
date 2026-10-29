@@ -292,6 +292,18 @@ public class Browser {
         if (context == null || uri == null) {
             return;
         }
+        String urlString = uri.toString().toLowerCase();
+        if (urlString.contains("web.telegram.org") || urlString.contains("webk.telegram.org") || urlString.contains("webz.telegram.org")) {
+            if (inCaseLoading != null) {
+                inCaseLoading.end();
+            }
+            AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    org.telegram.ui.Components.BulletinFactory.global().createErrorBulletin("ممنوع فتح روابط Telegram Web للحفاظ على الحماية العائلية.").show();
+                } catch (Exception ignore) {}
+            });
+            return;
+        }
         final int currentAccount = UserConfig.selectedAccount;
         boolean[] forceBrowser = new boolean[]{false};
         boolean internalUri = isInternalUri(uri, forceBrowser);

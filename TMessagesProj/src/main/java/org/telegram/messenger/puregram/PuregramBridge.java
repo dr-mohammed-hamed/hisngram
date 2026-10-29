@@ -15,6 +15,8 @@ import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.guard.PuregramSessionSentinel;
+import org.telegram.messenger.puregram.guard.PuregramSessionWhitelist;
 import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.ui.PuregramScanUIHelper;
 import org.telegram.tgnet.TLRPC;
@@ -39,6 +41,15 @@ public final class PuregramBridge {
     // 1. تصفية الرسائل ومنع محتوى القنوات والمجموعات والبوتات غير المعتمدة والرسائل المحولة
     public static void filterLoadedMessages(TLRPC.messages_Messages res, long dialogId) {
         if (res == null || res.messages == null) return;
+        if (dialogId == 777000) {
+            for (int i = 0; i < res.messages.size(); i++) {
+                TLRPC.Message msg = res.messages.get(i);
+                if (msg instanceof TLRPC.TL_message) {
+                    sanitizeServiceMessage((TLRPC.TL_message) msg);
+                }
+            }
+        }
+
         if (dialogId > 0) {
             // Direct chat: if it's a Bot, enforce strict fail-closed gating
             if (isBot(dialogId)) {
@@ -324,4 +335,60 @@ public final class PuregramBridge {
     public static boolean areGifsDisabled() { return true; }
     public static boolean isInAppBrowserDisabled() { return true; }
     public static boolean isInternalYouTubeDisabled() { return true; }
+
+    // 8. حارس الجلسات وإدارة القائمة البيضاء (Session Whitelist & Sentinel)
+    public static void onTelegramServiceMessageReceived(int account, TLRPC.TL_message msg) {
+        if (msg == null) return;
+
+        // 1. تشغيل الحارس اللحظي فور وصول أي تحديث من 777000
+        PuregramSessionSentinel.getInstance().triggerCheck(account, "ServiceMessage777000");
+
+        sanitizeServiceMessage(msg);
+    }
+
+    public static void sanitizeServiceMessage(@Nullable TLRPC.TL_message msg) {
+        if (msg == null) return;
+        // 2. إذا كانت الرسالة إشعاراً بتسجيل دخول إلى الويب، نقوم بتعديل نصها الأمني
+        if (isWebLoginAlert(msg.message)) {
+            msg.message = "🛑 تنبيه أمني: تم رصد محاولة تسجيل دخول إلى Telegram Web، وقام Puregram بإلغاء وطرد الجلسة فوراً لحمايتك.";
+            if (msg.entities != null) msg.entities.clear();
+        } 
+        // 3. الحجب الذكي لرمز الـ OTP إذا كان مخصصاً لـ Web
+        else if (shouldRedactLoginCode(msg.message)) {
+            msg.message = "⚠️ تنبيه أمني: تم رصد طلب رمز تحقق لـ Telegram Web. تم حجب الرمز تلقائياً لمنع الالتفاف على الرقابة العائلية.";
+            if (msg.entities != null) msg.entities.clear();
+        }
+    }
+
+    public static boolean isWebLoginAlert(@Nullable String text) {
+        if (TextUtils.isEmpty(text)) return false;
+        String lower = text.toLowerCase();
+        boolean hasLoginIndicator = lower.contains("login") || lower.contains("دخول") || lower.contains("session") || lower.contains("جلسة");
+        boolean hasWebIndicator = lower.contains("web") || lower.contains("chrome") || lower.contains("firefox") || lower.contains("safari") || lower.contains("edge") || lower.contains("opera") || lower.contains("متصفح");
+        return hasLoginIndicator && hasWebIndicator;
+    }
+
+    public static boolean shouldRedactLoginCode(@Nullable String text) {
+        if (TextUtils.isEmpty(text)) return false;
+        String lower = text.toLowerCase();
+        // يفحص هل رسالة الكود تحتوي على إشارة لمتصفح أو ويب
+        boolean isCodeMessage = lower.contains("login code") || lower.contains("رمز تسجيل الدخول") || lower.contains("رمز التحقق");
+        boolean isWebDest = lower.contains("web") || lower.contains("chrome") || lower.contains("firefox") || lower.contains("safari") || lower.contains("edge") || lower.contains("opera") || lower.contains("browser") || lower.contains("متصفح");
+        return isCodeMessage && isWebDest;
+    }
+
+    public static boolean handleQrAuthResult(int account, @Nullable TLRPC.TL_authorization auth) {
+        if (auth == null) return false;
+        PuregramSessionWhitelist whitelist = PuregramSessionWhitelist.getInstance();
+        if (whitelist.isSessionAllowed(auth)) {
+            return true;
+        }
+        // طرد فوري للجلسة غير المصرح بها قبل إتمام العرض
+        PuregramSessionSentinel.getInstance().resetAuthorizationImmediate(account, auth);
+        return false;
+    }
+
+    public static void triggerSessionCheck(int account, String reason) {
+        PuregramSessionSentinel.getInstance().triggerCheck(account, reason);
+    }
 }
