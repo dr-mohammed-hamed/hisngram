@@ -18,12 +18,19 @@ public final class PuregramConstants {
     public static final String KEY_STORIES_FEATURE_ENABLED = "stories_feature_enabled";
     public static final boolean DEFAULT_STORIES_FEATURE_ENABLED = false; // Decisively disabled
 
+    public static final String PROVIDER_AUTO_GATEWAY = "Auto-Gateway";
     public static final String PROVIDER_GEMINI = "Gemini";
     public static final String PROVIDER_GROQ = "Groq";
+    public static final String PROVIDER_CEREBRAS = "Cerebras";
+    public static final String PROVIDER_OPENROUTER = "OpenRouter";
+    public static final String PROVIDER_NVIDIA_NIM = "NvidiaNIM";
     public static final String PROVIDER_OPENAI_COMPATIBLE = "OpenAI-Compatible";
 
     public static final String DEFAULT_GEMINI_MODEL = "gemma-4-26b-a4b-it";
     public static final String DEFAULT_GROQ_MODEL = "qwen/qwen3.8-27b";
+    public static final String DEFAULT_CEREBRAS_MODEL = "qwen-3.8-27b";
+    public static final String DEFAULT_OPENROUTER_MODEL = "openrouter/free";
+    public static final String DEFAULT_NVIDIA_MODEL = "minimaxai/minimax-m3.1-flash";
 
     public static final String CLOUD_CLOUDFLARE = "Cloudflare D1";
     public static final String CLOUD_SUPABASE = "Supabase";

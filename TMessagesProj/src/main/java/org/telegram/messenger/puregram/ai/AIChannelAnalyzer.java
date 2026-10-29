@@ -77,7 +77,7 @@ public class AIChannelAnalyzer {
     }
 
     public int getConfiguredDriverCount() {
-        return 3; // Groq -> Gemini -> OpenRouter in Cloudflare Worker Gateway
+        return 5; // Groq -> Cerebras -> Gemini -> OpenRouter -> Nvidia NIM in Cloudflare Worker Gateway
     }
 
     private void dispatchToGateway(ChannelScanData data, AIAnalysisCallback callback, AIProgressCallback progressCallback) {
@@ -117,6 +117,15 @@ public class AIChannelAnalyzer {
                 payload.put("title", data.channelTitle != null ? data.channelTitle : "");
                 payload.put("username", data.channelUsername != null ? data.channelUsername : "");
                 payload.put("description", data.channelDescription != null ? data.channelDescription : "");
+
+                String preferredProvider = PuregramConfig.getInstance().getAIProvider();
+                String preferredModel = PuregramConfig.getInstance().getAIModelName();
+                if (!TextUtils.isEmpty(preferredProvider)) {
+                    payload.put("preferredProvider", preferredProvider);
+                }
+                if (!TextUtils.isEmpty(preferredModel)) {
+                    payload.put("preferredModel", preferredModel);
+                }
 
                 JSONArray msgs = new JSONArray();
                 if (data.textMessages != null) {

@@ -140,13 +140,56 @@ export default {
         }
 
         // 2b. Dispatch through Modular Multi-Provider Array Pipeline
-        const providers: ILLMProvider[] = [
+        let providers: ILLMProvider[] = [
           new GroqProvider(),
           new CerebrasProvider(),
           new GeminiProvider(),
           new OpenRouterProvider(),
           new NvidiaNimProvider()
         ];
+
+        let matchedProvider: ILLMProvider | undefined;
+
+        if (payload.preferredProvider && payload.preferredProvider.trim().toLowerCase() !== "auto-gateway") {
+          const pref = payload.preferredProvider.trim().toLowerCase();
+          const matched = providers.find(p => {
+            const pName = p.name.toLowerCase();
+            return pName === pref || 
+                   (pref.includes("nvidia") && pName.includes("nvidia")) ||
+                   (pref.includes("openrouter") && pName.includes("openrouter")) ||
+                   (pref.includes("cerebras") && pName.includes("cerebras")) ||
+                   (pref.includes("groq") && pName.includes("groq")) ||
+                   (pref.includes("gemini") && pName.includes("gemini"));
+          });
+
+          if (matched) {
+            matchedProvider = matched;
+            console.log(`[Inspection Pipeline] Prioritizing preferred provider requested by client: ${matched.name}`);
+            providers = [matched, ...providers.filter(p => p !== matched)];
+          }
+        }
+
+        if (payload.preferredModel && payload.preferredModel.trim()) {
+          const modelName = payload.preferredModel.trim();
+          const targetName = (matchedProvider ? matchedProvider.name : (payload.preferredProvider || "")).toLowerCase();
+
+          if (targetName.includes("cerebras")) {
+            (env as any).CEREBRAS_MODEL = modelName;
+          } else if (targetName.includes("gemini")) {
+            (env as any).GEMINI_MODEL = modelName;
+          } else if (targetName.includes("openrouter")) {
+            (env as any).OPENROUTER_MODEL = modelName;
+          } else if (targetName.includes("nvidia")) {
+            (env as any).NVIDIA_MODEL = modelName;
+          } else if (targetName.includes("groq")) {
+            (env as any).GROQ_MODEL = modelName;
+          } else {
+            (env as any).CEREBRAS_MODEL = modelName;
+            (env as any).GROQ_MODEL = modelName;
+            (env as any).OPENROUTER_MODEL = modelName;
+          }
+          console.log(`[Inspection Pipeline] Dynamic model override set to "${modelName}" for provider "${targetName || "default"}"`);
+        }
 
         let finalVerdict: ScanVerdict | null = null;
         let providerUsed = "";

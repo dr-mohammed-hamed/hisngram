@@ -175,23 +175,39 @@ public class PuregramSettingsActivity extends BaseFragment {
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("اختر مزود الذكاء الاصطناعي");
         final CharSequence[] items = {
-            PuregramConstants.PROVIDER_GEMINI + " (Google Gemma 4 / Gemini)",
-            PuregramConstants.PROVIDER_GROQ + " (Groq Cloud Qwen 3.8 / LPU)",
-            PuregramConstants.PROVIDER_OPENAI_COMPATIBLE + " (مخصص/OpenAI)"
+            "المنظومة الخماسية التلقائية (Auto-Failover 5 Providers) [موصى به]",
+            "Groq Cloud (Qwen 3.8 / LPU فائق السرعة)",
+            "Cerebras Cloud (Qwen 3.8 / استدلال فائق السرعة)",
+            "Google Gemini (Gemma 4 / Flash)",
+            "OpenRouter (Free Auto Router)",
+            "NVIDIA NIM (MiniMax / StepFun / DeepSeek / GLM)",
+            "مخصص / OpenAI-Compatible"
         };
         final String[] keys = {
-            PuregramConstants.PROVIDER_GEMINI,
+            PuregramConstants.PROVIDER_AUTO_GATEWAY,
             PuregramConstants.PROVIDER_GROQ,
+            PuregramConstants.PROVIDER_CEREBRAS,
+            PuregramConstants.PROVIDER_GEMINI,
+            PuregramConstants.PROVIDER_OPENROUTER,
+            PuregramConstants.PROVIDER_NVIDIA_NIM,
             PuregramConstants.PROVIDER_OPENAI_COMPATIBLE
         };
 
         builder.setItems(items, (dialog, which) -> {
             String selected = keys[which];
             PuregramConfig.getInstance().setAIProvider(selected);
-            if (PuregramConstants.PROVIDER_GROQ.equals(selected)) {
+            if (PuregramConstants.PROVIDER_AUTO_GATEWAY.equals(selected)) {
+                currentAiModel = "";
+            } else if (PuregramConstants.PROVIDER_GROQ.equals(selected)) {
                 currentAiModel = PuregramConstants.DEFAULT_GROQ_MODEL;
+            } else if (PuregramConstants.PROVIDER_CEREBRAS.equals(selected)) {
+                currentAiModel = PuregramConstants.DEFAULT_CEREBRAS_MODEL;
             } else if (PuregramConstants.PROVIDER_GEMINI.equals(selected)) {
                 currentAiModel = PuregramConstants.DEFAULT_GEMINI_MODEL;
+            } else if (PuregramConstants.PROVIDER_OPENROUTER.equals(selected)) {
+                currentAiModel = PuregramConstants.DEFAULT_OPENROUTER_MODEL;
+            } else if (PuregramConstants.PROVIDER_NVIDIA_NIM.equals(selected)) {
+                currentAiModel = PuregramConstants.DEFAULT_NVIDIA_MODEL;
             }
             PuregramConfig.getInstance().setAIModelName(currentAiModel);
             dialog.dismiss();
@@ -208,18 +224,34 @@ public class PuregramSettingsActivity extends BaseFragment {
         AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
         builder.setTitle("اختر نموذج فحص القنوات");
         final CharSequence[] items = {
-            "Groq Qwen 3.8 (" + PuregramConstants.DEFAULT_GROQ_MODEL + ") - فائق السرعة LPU (الافتراضي)",
-            "Google Gemma 4 (" + PuregramConstants.DEFAULT_GEMINI_MODEL + ") - موصى به (احتياطي)",
-            "Google Gemini 2.5 (gemini-2.5-flash-lite)",
-            "Llama 3.2 Vision (llama-3.2-11b-vision-preview)",
+            "المنظومة التلقائية الذكية (Auto Dynamic Models) [الافتراضي]",
+            "Groq Qwen 3.8 (" + PuregramConstants.DEFAULT_GROQ_MODEL + ") - فائق السرعة LPU",
+            "Cerebras Qwen 3.8 (" + PuregramConstants.DEFAULT_CEREBRAS_MODEL + ") - استدلال فائق السرعة",
+            "Google Gemma 4 (" + PuregramConstants.DEFAULT_GEMINI_MODEL + ") - موصى به",
+            "Google Gemini 2.0 Flash (gemini-2.0-flash)",
+            "OpenRouter Free (" + PuregramConstants.DEFAULT_OPENROUTER_MODEL + ") - توجيه مجاني تلقائي",
+            "NVIDIA NIM Cascade (MiniMax / StepFun / DeepSeek / GLM)",
             "نموذج مخصص يدوي (Custom Model)..."
         };
         final String[] models = {
+            "",
             PuregramConstants.DEFAULT_GROQ_MODEL,
+            PuregramConstants.DEFAULT_CEREBRAS_MODEL,
             PuregramConstants.DEFAULT_GEMINI_MODEL,
-            "gemini-2.5-flash-lite",
-            "llama-3.2-11b-vision-preview",
+            "gemini-2.0-flash",
+            PuregramConstants.DEFAULT_OPENROUTER_MODEL,
+            PuregramConstants.DEFAULT_NVIDIA_MODEL,
             "custom"
+        };
+        final String[] providers = {
+            PuregramConstants.PROVIDER_AUTO_GATEWAY,
+            PuregramConstants.PROVIDER_GROQ,
+            PuregramConstants.PROVIDER_CEREBRAS,
+            PuregramConstants.PROVIDER_GEMINI,
+            PuregramConstants.PROVIDER_GEMINI,
+            PuregramConstants.PROVIDER_OPENROUTER,
+            PuregramConstants.PROVIDER_NVIDIA_NIM,
+            null
         };
 
         builder.setItems(items, (dialog, which) -> {
@@ -229,10 +261,8 @@ public class PuregramSettingsActivity extends BaseFragment {
             } else {
                 currentAiModel = models[which];
                 PuregramConfig.getInstance().setAIModelName(currentAiModel);
-                if (currentAiModel.contains("qwen") || currentAiModel.contains("llama")) {
-                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GROQ);
-                } else if (currentAiModel.contains("gemini") || currentAiModel.contains("gemma")) {
-                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GEMINI);
+                if (providers[which] != null) {
+                    PuregramConfig.getInstance().setAIProvider(providers[which]);
                 }
                 if (listAdapter != null) {
                     listAdapter.notifyDataSetChanged();
@@ -268,6 +298,12 @@ public class PuregramSettingsActivity extends BaseFragment {
                     PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GROQ);
                 } else if (currentAiModel.contains("gemini") || currentAiModel.contains("gemma")) {
                     PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_GEMINI);
+                } else if (currentAiModel.contains("cerebras")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_CEREBRAS);
+                } else if (currentAiModel.contains("openrouter")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_OPENROUTER);
+                } else if (currentAiModel.contains("nvidia") || currentAiModel.contains("minimax")) {
+                    PuregramConfig.getInstance().setAIProvider(PuregramConstants.PROVIDER_NVIDIA_NIM);
                 }
                 if (listAdapter != null) {
                     listAdapter.notifyDataSetChanged();
@@ -368,13 +404,19 @@ public class PuregramSettingsActivity extends BaseFragment {
                 case 2: {
                     TextSettingsCell cell = (TextSettingsCell) holder.itemView;
                     if (position == aiProviderRow) {
-                        cell.setTextAndValue("مزود الذكاء الاصطناعي", PuregramConfig.getInstance().getAIProvider(), true);
+                        String provider = PuregramConfig.getInstance().getAIProvider();
+                        String providerDisplay = PuregramConstants.PROVIDER_AUTO_GATEWAY.equals(provider) ? "المنظومة التلقائية (Auto-Failover)" : provider;
+                        cell.setTextAndValue("مزود الذكاء الاصطناعي", providerDisplay, true);
                     } else if (position == aiModelRow) {
+                        String provider = PuregramConfig.getInstance().getAIProvider();
                         String current = PuregramConfig.getInstance().getAIModelName();
-                        if (TextUtils.isEmpty(current)) {
-                            current = PuregramConstants.DEFAULT_GROQ_MODEL;
+                        String modelDisplay;
+                        if (TextUtils.isEmpty(current) || PuregramConstants.PROVIDER_AUTO_GATEWAY.equals(provider)) {
+                            modelDisplay = "المنظومة التلقائية الذكية (Auto Dynamic)";
+                        } else {
+                            modelDisplay = current;
                         }
-                        cell.setTextAndValue("نموذج فحص القنوات", current, false);
+                        cell.setTextAndValue("نموذج فحص القنوات", modelDisplay, false);
                     } else if (position == cloudProviderRow) {
                         cell.setTextAndValue("مزود الخدمة السحابية", PuregramConfig.getInstance().getCloudProvider(), true);
                     } else if (position == saveRow) {

@@ -35,6 +35,7 @@ export interface Env {
   OPENROUTER_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
   NVIDIA_API_KEY?: string;
+  GROQ_MODEL?: string;
   CEREBRAS_MODEL?: string;
   GEMINI_MODEL?: string;
   OPENROUTER_MODEL?: string;
@@ -49,6 +50,8 @@ export interface ScanPayload {
   messages: string[];
   imageBase64?: string; // Avatar or sample media JPEG Base64
   imageMimeType?: string;
+  preferredProvider?: string;
+  preferredModel?: string;
 }
 
 export interface ScanVerdict {

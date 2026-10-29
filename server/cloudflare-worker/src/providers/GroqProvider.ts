@@ -19,7 +19,7 @@ export class GroqProvider implements ILLMProvider {
       throw new Error("GROQ_API_KEY is not configured in worker environment");
     }
 
-    const model = "qwen/qwen3.8-27b";
+    const model = (env as any).GROQ_MODEL || "qwen/qwen3.8-27b";
     const summaryText = this.formatSummary(payload);
 
     const requestBody = {

@@ -44,22 +44,24 @@ public final class PuregramConfig {
             editor.apply();
         }
 
-        // Automatic one-time migration to Groq (qwen/qwen3.8-27b) for existing installs
+        // Automatic one-time migration for existing installs
         if (!prefs.getBoolean(KEY_GROQ_MIGRATED, false)) {
             prefs.edit()
-                .putString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_GROQ)
-                .putString(PuregramConstants.KEY_AI_MODEL_NAME, PuregramConstants.DEFAULT_GROQ_MODEL)
                 .putBoolean(KEY_GROQ_MIGRATED, true)
                 .apply();
         }
     }
 
     public String getAIProvider() {
-        return prefs.getString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_GROQ);
+        String provider = prefs.getString(PuregramConstants.KEY_AI_PROVIDER, PuregramConstants.PROVIDER_AUTO_GATEWAY);
+        if (TextUtils.isEmpty(provider)) {
+            return PuregramConstants.PROVIDER_AUTO_GATEWAY;
+        }
+        return provider;
     }
 
     public void setAIProvider(String provider) {
-        prefs.edit().putString(PuregramConstants.KEY_AI_PROVIDER, provider).apply();
+        prefs.edit().putString(PuregramConstants.KEY_AI_PROVIDER, !TextUtils.isEmpty(provider) ? provider.trim() : PuregramConstants.PROVIDER_AUTO_GATEWAY).apply();
     }
 
     public String getSharedSecret() {
@@ -116,10 +118,20 @@ public final class PuregramConfig {
             String provider = getAIProvider();
             if (PuregramConstants.PROVIDER_GEMINI.equals(provider)) {
                 return PuregramConstants.DEFAULT_GEMINI_MODEL;
+            } else if (PuregramConstants.PROVIDER_CEREBRAS.equals(provider)) {
+                return PuregramConstants.DEFAULT_CEREBRAS_MODEL;
+            } else if (PuregramConstants.PROVIDER_OPENROUTER.equals(provider)) {
+                return PuregramConstants.DEFAULT_OPENROUTER_MODEL;
+            } else if (PuregramConstants.PROVIDER_NVIDIA_NIM.equals(provider)) {
+                return PuregramConstants.DEFAULT_NVIDIA_MODEL;
+            } else if (PuregramConstants.PROVIDER_GROQ.equals(provider)) {
+                return PuregramConstants.DEFAULT_GROQ_MODEL;
             } else if (PuregramConstants.PROVIDER_OPENAI_COMPATIBLE.equals(provider)) {
                 return "gpt-4o-mini";
+            } else if (PuregramConstants.PROVIDER_AUTO_GATEWAY.equals(provider)) {
+                return "";
             }
-            return PuregramConstants.DEFAULT_GROQ_MODEL;
+            return "";
         }
         return model;
     }
