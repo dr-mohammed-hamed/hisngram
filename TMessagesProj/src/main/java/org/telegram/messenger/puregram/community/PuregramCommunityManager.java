@@ -337,9 +337,6 @@ public final class PuregramCommunityManager {
         MessagesController mc = MessagesController.getInstance(currentAccount);
         if (mc != null) {
             TLRPC.Chat chat = mc.getChat(-did);
-            if (chat == null) {
-                chat = MessagesStorage.getInstance(currentAccount).getChat(-did);
-            }
             boolean isMember = (chat != null && !chat.left);
             if (!isMember) {
                 if (communityDialog != null) {
@@ -363,6 +360,13 @@ public final class PuregramCommunityManager {
     public void onChatOpened(long did) {
         if (!isCommunityDialog(did)) {
             return;
+        }
+
+        if (communityDialog == null && communityDialogId != 0) {
+            MessagesController mc = MessagesController.getInstance(currentAccount);
+            if (mc != null) {
+                communityDialog = mc.dialogs_dict.get(communityDialogId);
+            }
         }
 
         if (communityDialog != null) {

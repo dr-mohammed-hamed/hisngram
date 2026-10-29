@@ -10109,13 +10109,9 @@ public class MessagesController extends BaseController implements NotificationCe
             }
             if (org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialog(did)) {
                 TLRPC.Chat c = getChat(-did);
-                if (c == null) {
-                    c = getMessagesStorage().getChat(-did);
-                }
                 boolean isMember = (c != null && !c.left);
                 if (!isMember) {
                     org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onDialogUnpinned(did);
-                    getMessagesStorage().deleteDialog(did, onlyHistory);
                     return;
                 }
             }
@@ -17303,9 +17299,6 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
         if (org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialog(dialogId)) {
             TLRPC.Chat c = getChat(-dialogId);
-            if (c == null) {
-                c = getMessagesStorage().getChat(-dialogId);
-            }
             boolean isMember = (c != null && !c.left);
             if (!isMember && !pin) {
                 org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onDialogUnpinned(dialogId);
