@@ -30005,6 +30005,7 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onChatOpened(dialog_id);
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
         if (openImport && getSendMessagesHelper().getImportingHistory(dialog_id) != null) {

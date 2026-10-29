@@ -219,4 +219,28 @@ public final class PuregramConfig {
     public void setStoriesFeatureEnabled(boolean enabled) {
         prefs.edit().putBoolean(PuregramConstants.KEY_STORIES_FEATURE_ENABLED, enabled).apply();
     }
+
+    public boolean isCommunityUnpinned(int account) {
+        return prefs.getBoolean(PuregramConstants.KEY_COMMUNITY_UNPINNED_PREFIX + account, false);
+    }
+
+    public void setCommunityUnpinned(int account, boolean unpinned) {
+        prefs.edit().putBoolean(PuregramConstants.KEY_COMMUNITY_UNPINNED_PREFIX + account, unpinned).apply();
+    }
+
+    public long getCommunityChannelId(int account) {
+        return prefs.getLong(PuregramConstants.KEY_COMMUNITY_CHANNEL_ID_PREFIX + account, 0);
+    }
+
+    public void setCommunityChannelId(int account, long channelId) {
+        prefs.edit().putLong(PuregramConstants.KEY_COMMUNITY_CHANNEL_ID_PREFIX + account, channelId).apply();
+    }
+
+    public int getCommunityLastReadMessageId(int account) {
+        return prefs.getInt(PuregramConstants.KEY_COMMUNITY_LAST_READ_MSG_ID_PREFIX + account, 0);
+    }
+
+    public void setCommunityLastReadMessageId(int account, int msgId) {
+        prefs.edit().putInt(PuregramConstants.KEY_COMMUNITY_LAST_READ_MSG_ID_PREFIX + account, msgId).apply();
+    }
 }

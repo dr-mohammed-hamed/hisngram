@@ -78,6 +78,9 @@ public final class ChannelAccessGate {
      * Never matches users / secret chats.
      */
     public static boolean isChatInScope(TLRPC.Chat chat) {
+        if (chat != null && (org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME.equalsIgnoreCase(chat.username) || ChatObject.hasPublicLink(chat, org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME))) {
+            return false;
+        }
         return chat != null && (ChatObject.isChannel(chat) || chat instanceof TLRPC.TL_chat || chat instanceof TLRPC.TL_chatForbidden);
     }
 

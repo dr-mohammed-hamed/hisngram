@@ -1986,6 +1986,7 @@ public class MessagesController extends BaseController implements NotificationCe
             enableJoined = notificationsPreferences.getBoolean("EnableContactJoined", true);
             nextTosCheckTime = notificationsPreferences.getInt("nextTosCheckTime", 0);
         });
+        org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(num).init();
     }
 
 
@@ -10106,6 +10107,18 @@ public class MessagesController extends BaseController implements NotificationCe
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.d("delete dialog with id " + did);
             }
+            if (org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialog(did)) {
+                TLRPC.Chat c = getChat(-did);
+                if (c == null) {
+                    c = getMessagesStorage().getChat(-did);
+                }
+                boolean isMember = (c != null && !c.left);
+                if (!isMember) {
+                    org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onDialogUnpinned(did);
+                    getMessagesStorage().deleteDialog(did, onlyHistory);
+                    return;
+                }
+            }
             boolean isPromoDialog = false;
             if (did == getUserConfig().getClientUserId()) {
                 getSavedMessagesController().deleteAllDialogs();
@@ -17288,6 +17301,20 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public boolean pinDialog(long dialogId, boolean pin, TLRPC.InputPeer peer, long taskId) {
+        if (org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialog(dialogId)) {
+            TLRPC.Chat c = getChat(-dialogId);
+            if (c == null) {
+                c = getMessagesStorage().getChat(-dialogId);
+            }
+            boolean isMember = (c != null && !c.left);
+            if (!isMember && !pin) {
+                org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onDialogUnpinned(dialogId);
+                return true;
+            }
+            if (pin) {
+                org.telegram.messenger.puregram.config.PuregramConfig.getInstance().setCommunityUnpinned(currentAccount, false);
+            }
+        }
         TLRPC.Dialog dialog = dialogs_dict.get(dialogId);
         if (dialog == null || dialog.pinned == pin) {
             return dialog != null;
@@ -22507,6 +22534,7 @@ public class MessagesController extends BaseController implements NotificationCe
             allDialogs.add(0, promoDialog);
             addDialogToItsFolder(-2, promoDialog);
         }
+        org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onSortDialogs(allDialogs, dialogsByFolder, promoDialogId);
         if (!selfAdded) {
             TLRPC.User user = getUserConfig().getCurrentUser();
             if (user != null) {
