@@ -35,6 +35,9 @@ export interface Env {
   OPENROUTER_API_KEY?: string;
   CEREBRAS_API_KEY?: string;
   NVIDIA_API_KEY?: string;
+  CEREBRAS_MODEL?: string;
+  GEMINI_MODEL?: string;
+  OPENROUTER_MODEL?: string;
   NVIDIA_MODEL?: string;
 }
 
