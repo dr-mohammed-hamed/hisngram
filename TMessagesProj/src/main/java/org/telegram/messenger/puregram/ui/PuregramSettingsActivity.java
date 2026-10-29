@@ -18,6 +18,7 @@ import org.telegram.ui.Components.LayoutHelper;
 
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.puregram.cloud.CloudSettingsSync;
 import org.telegram.messenger.puregram.config.PuregramConfig;
@@ -47,6 +48,10 @@ public class PuregramSettingsActivity extends BaseFragment {
     private int aiBaseUrlRow;
     private int aiModelRow;
     private int aiShadowRow;
+
+    private int communityHeaderRow;
+    private int communityChannelRow;
+    private int communityShadowRow;
 
     private int cloudHeaderRow;
     private int cloudProviderRow;
@@ -103,6 +108,10 @@ public class PuregramSettingsActivity extends BaseFragment {
         aiModelRow = rowCount++;
         aiShadowRow = rowCount++;
 
+        communityHeaderRow = rowCount++;
+        communityChannelRow = rowCount++;
+        communityShadowRow = rowCount++;
+
         cloudHeaderRow = -1;
         cloudProviderRow = -1;
         cloudUrlRow = -1;
@@ -143,6 +152,12 @@ public class PuregramSettingsActivity extends BaseFragment {
                 showAIProviderDialog();
             } else if (position == aiModelRow) {
                 showAIModelDialog();
+            } else if (position == communityChannelRow) {
+                MessagesController.getInstance(currentAccount).openByUserName(
+                    PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME,
+                    PuregramSettingsActivity.this,
+                    1
+                );
             } else if (position == cloudProviderRow) {
                 showCloudProviderDialog();
             } else if (position == saveRow) {
@@ -359,7 +374,7 @@ public class PuregramSettingsActivity extends BaseFragment {
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int pos = holder.getAdapterPosition();
-            return pos == aiProviderRow || pos == aiModelRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
+            return pos == aiProviderRow || pos == aiModelRow || pos == communityChannelRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
         }
 
         @Override
@@ -396,6 +411,8 @@ public class PuregramSettingsActivity extends BaseFragment {
                     HeaderCell cell = (HeaderCell) holder.itemView;
                     if (position == aiHeaderRow) {
                         cell.setText("منظومة الذكاء الاصطناعي (AI Engine)");
+                    } else if (position == communityHeaderRow) {
+                        cell.setText("مجتمع Puregram والدعم");
                     } else if (position == cloudHeaderRow) {
                         cell.setText("منظومة السحابة والقواعد (Cloud Storage)");
                     }
@@ -417,6 +434,8 @@ public class PuregramSettingsActivity extends BaseFragment {
                             modelDisplay = current;
                         }
                         cell.setTextAndValue("نموذج فحص القنوات", modelDisplay, false);
+                    } else if (position == communityChannelRow) {
+                        cell.setTextAndValue("قناة Puregram الرسمية", "@" + PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME, false);
                     } else if (position == cloudProviderRow) {
                         cell.setTextAndValue("مزود الخدمة السحابية", PuregramConfig.getInstance().getCloudProvider(), true);
                     } else if (position == saveRow) {
@@ -460,13 +479,13 @@ public class PuregramSettingsActivity extends BaseFragment {
 
         @Override
         public int getItemViewType(int position) {
-            if (position == aiHeaderRow || position == cloudHeaderRow) {
+            if (position == aiHeaderRow || position == communityHeaderRow || position == cloudHeaderRow) {
                 return 1;
-            } else if (position == aiProviderRow || position == aiModelRow || position == cloudProviderRow || position == saveRow || position == syncRow) {
+            } else if (position == aiProviderRow || position == aiModelRow || position == communityChannelRow || position == cloudProviderRow || position == saveRow || position == syncRow) {
                 return 2;
             } else if (position == cloudUrlRow) {
                 return 3;
-            } else if (position == aiShadowRow || position == cloudShadowRow) {
+            } else if (position == aiShadowRow || position == communityShadowRow || position == cloudShadowRow) {
                 return 4;
             }
             return 5;
