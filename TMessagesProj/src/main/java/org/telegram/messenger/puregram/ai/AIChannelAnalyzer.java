@@ -195,6 +195,8 @@ public class AIChannelAnalyzer {
                         }
                     }
 
+                    result.savedInCloudByGateway = true;
+
                     mainHandler.post(() -> callback.onSuccess(result));
                 } else {
                     String err = respJson.optString("error", "فشل غير معروف في بوابة الفحص (HTTP " + code + ")");

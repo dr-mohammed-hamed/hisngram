@@ -69,6 +69,14 @@ public class CloudChannelSaver {
             ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
         }
 
+        if (result.savedInCloudByGateway) {
+            PuregramLog.d("CLOUD_SAVE", "Scan result already persisted to Cloudflare D1 via AI gateway inspection (canonicalId=" + channelId + "). Skipping redundant HTTP POST.");
+            if (callback != null) {
+                callback.onSuccess();
+            }
+            return;
+        }
+
         ICloudStorageDriver driver = getActiveDriver();
         String classification = result.isBanned() ? "blocked" : (result.isFailClosedReview() ? "review" : "allowed");
         PuregramLog.d("CLOUD_SAVE", "Dispatching scan result to cloud driver: " + (driver != null ? driver.getProviderName() : "none") + " (canonicalId=" + channelId + ", classification=" + classification + ", confidence=" + result.confidence + "%)");
@@ -95,6 +103,14 @@ public class CloudChannelSaver {
         } else {
             boolean allowed = !result.shouldBan;
             ContentGuardManager.getInstance().updateCacheAfterScan(botId, user.username, allowed);
+        }
+
+        if (result.savedInCloudByGateway) {
+            PuregramLog.d("CLOUD_SAVE", "Bot scan result already persisted to Cloudflare D1 via AI gateway inspection (botId=" + botId + "). Skipping redundant HTTP POST.");
+            if (callback != null) {
+                callback.onSuccess();
+            }
+            return;
         }
 
         ICloudStorageDriver driver = getActiveDriver();

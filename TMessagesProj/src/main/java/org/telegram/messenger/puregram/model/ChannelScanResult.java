@@ -15,6 +15,12 @@ public class ChannelScanResult {
     public boolean hasError = false;
     public String errorMessage = "";
 
+    /**
+     * يُفعل عندما تكون النتيجة قد خُزنت سلفاً ومباشرة داخل Cloudflare D1
+     * بواسطة خادم فحص الذكاء الاصطناعي (/inspect).
+     */
+    public boolean savedInCloudByGateway = false;
+
     public ChannelScanResult() {}
 
     public static ChannelScanResult error(String error) {

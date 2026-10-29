@@ -98,6 +98,9 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 conn.setRequestMethod("POST");
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
                 String key = PuregramConfig.getInstance().getCloudKey();
+                if (TextUtils.isEmpty(key)) {
+                    key = PuregramConfig.getInstance().getSharedSecret();
+                }
                 if (!TextUtils.isEmpty(key)) {
                     conn.setRequestProperty("Authorization", "Bearer " + key);
                 }
@@ -126,12 +129,13 @@ public class CloudflareDriver implements ICloudStorageDriver {
                     PuregramLog.d("CLOUD_SUCCESS", "Cloudflare D1 Worker response: HTTP " + code + " OK! channel_id=" + channelId + " saved with status=" + status);
                     if (callback != null) mainHandler.post(callback::onSuccess);
                 } else {
-                    PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + channelId + ". Attempting fallback to Supabase...");
                     fallbackAttempted = true;
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + channelId + ". Attempting fallback to Supabase...");
                         fallback.saveScanResult(channelId, uName, result, callback);
                     } else {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + channelId + ".");
                         if (callback != null) mainHandler.post(() -> callback.onError("Cloudflare HTTP " + code));
                     }
                 }
@@ -142,8 +146,11 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 if (!fallbackAttempted) {
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare save exception for channel_id=" + channelId + ": " + e.getMessage() + ". Attempting fallback to Supabase...");
                         fallback.saveScanResult(channelId, username != null ? username : "", result, callback);
                         return;
+                    } else {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare save exception for channel_id=" + channelId + ": " + e.getMessage() + ".");
                     }
                 }
                 if (callback != null) mainHandler.post(() -> callback.onError("خطأ في Cloudflare: " + e.getMessage()));
@@ -169,6 +176,9 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
                 String key = PuregramConfig.getInstance().getCloudKey();
+                if (TextUtils.isEmpty(key)) {
+                    key = PuregramConfig.getInstance().getSharedSecret();
+                }
                 if (!TextUtils.isEmpty(key)) {
                     conn.setRequestProperty("Authorization", "Bearer " + key);
                 }
@@ -214,8 +224,10 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 }
 
                 if (fallback != null && fallback.isConfigured()) {
+                    PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + canonicalId + ". Attempting fallback to Supabase...");
                     fallback.queryChannel(canonicalId, username, callback);
                 } else {
+                    PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " for channel_id=" + canonicalId + ".");
                     if (callback != null) mainHandler.post(() -> callback.onResult(ChannelStatus.UNKNOWN, null));
                 }
             } catch (Exception e) {
@@ -225,8 +237,11 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 if (!fallbackAttempted) {
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare query exception for channel_id=" + canonicalId + ": " + e.getMessage() + ". Attempting fallback to Supabase...");
                         fallback.queryChannel(canonicalId, username, callback);
                         return;
+                    } else {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare query exception for channel_id=" + canonicalId + ": " + e.getMessage() + ".");
                     }
                 }
                 if (callback != null) mainHandler.post(() -> callback.onError(e.getMessage()));
@@ -251,6 +266,9 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
                 String key = PuregramConfig.getInstance().getCloudKey();
+                if (TextUtils.isEmpty(key)) {
+                    key = PuregramConfig.getInstance().getSharedSecret();
+                }
                 if (!TextUtils.isEmpty(key)) {
                     conn.setRequestProperty("Authorization", "Bearer " + key);
                 }
@@ -311,8 +329,10 @@ public class CloudflareDriver implements ICloudStorageDriver {
                     fallbackAttempted = true;
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " during fetchAllRules. Attempting fallback to Supabase...");
                         fallback.fetchAllRules(callback);
                     } else {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare Worker returned HTTP " + code + " during fetchAllRules.");
                         if (callback != null) mainHandler.post(() -> callback.onSyncError("Cloudflare HTTP " + code));
                     }
                 }
@@ -323,8 +343,11 @@ public class CloudflareDriver implements ICloudStorageDriver {
                 if (!fallbackAttempted) {
                     SupabaseDriver fallback = getFallbackDriver();
                     if (fallback != null && fallback.isConfigured()) {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare fetchAllRules exception: " + e.getMessage() + ". Attempting fallback to Supabase...");
                         fallback.fetchAllRules(callback);
                         return;
+                    } else {
+                        PuregramLog.w("CLOUD_FAIL", "Cloudflare fetchAllRules exception: " + e.getMessage() + ".");
                     }
                 }
                 if (callback != null) mainHandler.post(() -> callback.onSyncError(e.getMessage()));

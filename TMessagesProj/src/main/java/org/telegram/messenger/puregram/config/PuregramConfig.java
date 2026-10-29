@@ -201,7 +201,11 @@ public final class PuregramConfig {
         if (PuregramConstants.CLOUD_SUPABASE.equals(provider)) {
             return getSupabaseKey();
         }
-        return prefs.getString(PuregramConstants.KEY_CLOUD_KEY, "");
+        String key = prefs.getString(PuregramConstants.KEY_CLOUD_KEY, "");
+        if (TextUtils.isEmpty(key) && PuregramConstants.CLOUD_CLOUDFLARE.equals(provider)) {
+            return getSharedSecret();
+        }
+        return key;
     }
 
     public void setCloudKey(String key) {
