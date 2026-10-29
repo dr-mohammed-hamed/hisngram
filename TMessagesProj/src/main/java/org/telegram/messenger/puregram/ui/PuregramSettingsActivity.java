@@ -103,14 +103,14 @@ public class PuregramSettingsActivity extends BaseFragment {
         aiModelRow = rowCount++;
         aiShadowRow = rowCount++;
 
-        cloudHeaderRow = rowCount++;
-        cloudProviderRow = rowCount++;
-        cloudUrlRow = rowCount++;
+        cloudHeaderRow = -1;
+        cloudProviderRow = -1;
+        cloudUrlRow = -1;
         cloudKeyRow = -1;
-        cloudShadowRow = rowCount++;
+        cloudShadowRow = -1;
 
-        saveRow = rowCount++;
-        syncRow = rowCount++;
+        saveRow = -1;
+        syncRow = -1;
         infoRow = rowCount++;
     }
 
