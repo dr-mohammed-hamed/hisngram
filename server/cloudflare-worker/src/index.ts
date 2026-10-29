@@ -212,6 +212,7 @@ export default {
 
         // 2c. Save to D1 on Success
         if (finalVerdict) {
+          const now = Date.now();
           const verdictStatus = finalVerdict.shouldBan
             ? (finalVerdict.confidence >= 80 ? "blocked" : "review")
             : (finalVerdict.confidence < 70 || !finalVerdict.reason?.trim() ? "review" : "allowed");
