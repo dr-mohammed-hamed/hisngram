@@ -112,6 +112,8 @@ public final class AIBotFetcher {
     private static void processRawBotData(TLRPC.User bot, TLRPC.UserFull userFull, TLRPC.messages_Messages res, AIProgressCallback progressCallback, FetchCallback callback) {
         try {
             ChannelScanData data = new ChannelScanData(bot.id);
+            data.isBot = true;
+            data.forceRescan = true;
             data.channelTitle = ContactsController.formatName(bot.first_name, bot.last_name);
             data.channelUsername = bot.username != null ? bot.username : "";
 

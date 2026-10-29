@@ -151,6 +151,16 @@ public final class TelegramNativeGuardHelper {
             Pattern.compile("\\b(porn|porno|pornhub|xxx|nsfw|hentai)\\b");
     private static final String[] ARABIC_EXPLICIT_TOKENS = {"اباحي", "إباحي", "أباحي", "سكس"};
 
+    // Dedicated bot fast-path tokens (Gambling, Dating, Video platform scrapers, Adult) with word boundaries
+    private static final Pattern LATIN_BOT_SUSPICIOUS_PATTERN =
+            Pattern.compile("\\b(porn|porno|pornhub|xxx|nsfw|hentai|casino|bet|betting|roulette|chatroulette|dating|ytdl|tiktokdl|youtubedl)\\b");
+    private static final String[] ARABIC_BOT_SUSPICIOUS_TOKENS = {
+            "اباحي", "إباحي", "أباحي", "سكس",
+            "كازينو", "روليت", "مراهنات", "قمار",
+            "دردشة_عشوائية", "شات_عشوائي", "تعارف",
+            "تنزيل_يوتيوب", "تحميل_تيك_توك"
+    };
+
     /**
      * Heuristic on username/title only (never message content). NOT a ban signal:
      * callers route hits to fail-closed REVIEW, where a real AI rescan can clear a
@@ -290,11 +300,12 @@ public final class TelegramNativeGuardHelper {
         String lastName = user.last_name != null ? user.last_name.toLowerCase() : "";
         String username = user.username != null ? user.username.toLowerCase() : "";
         String combined = firstName + " " + lastName + " " + username;
-        if (LATIN_EXPLICIT_PATTERN.matcher(combined).find()) {
+        String combinedSpaces = combined.replace('_', ' ').replace('-', ' ');
+        if (LATIN_BOT_SUSPICIOUS_PATTERN.matcher(combined).find() || LATIN_BOT_SUSPICIOUS_PATTERN.matcher(combinedSpaces).find()) {
             return true;
         }
-        for (String token : ARABIC_EXPLICIT_TOKENS) {
-            if (combined.contains(token)) {
+        for (String token : ARABIC_BOT_SUSPICIOUS_TOKENS) {
+            if (combined.contains(token) || combinedSpaces.contains(token.replace('_', ' '))) {
                 return true;
             }
         }
@@ -306,7 +317,7 @@ public final class TelegramNativeGuardHelper {
         result.shouldBan = true;
         result.confidence = 60;
         result.provider = "Puregram-Heuristic";
-        result.reason = "اسم أو معرف البوت يتضمن مصطلحات إباحية صريحة — قيد المراجعة";
+        result.reason = "اسم أو معرف البوت يتضمن مصطلحات محظورة (إباحية / قمار / تعارف / سحب فيديو) — قيد المراجعة";
         result.details = "Keyword heuristic (curated word-boundary list) matched the bot title/username.";
         if (user != null && user.username != null && !user.username.isEmpty()) {
             result.detectedContent.add("@" + user.username);

@@ -1,14 +1,5 @@
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "../types";
-
-const SYSTEM_INSTRUCTION =
-  "أنت نظام ذكاء اصطناعي متخصص في تحليل قنوات ومجموعات وبوتات تيليجرام وتصنيفها بدقة لحماية الأطفال والأسرة.\n" +
-  "مهمتك فحص المحتوى وكشف أي مواد محظورة:\n" +
-  "1. المحتوى الإباحي الصريح أو العري.\n" +
-  "2. المحتوى الإيحائي أو المثير أو إبراز المفاتن.\n" +
-  "3. مقاطع أو تعليم الرقص الفاضح.\n" +
-  "4. الترويج للدعارة أو الاحتيال.\n" +
-  "أجب حصراً بصيغة JSON التالية:\n" +
-  '{"shouldBan": boolean, "reason": string, "confidence": integer, "details": string, "detectedContent": [string]}';
+import { SYSTEM_INSTRUCTION } from "../constants";
 
 export class GroqProvider implements ILLMProvider {
   name = "Groq";
@@ -58,14 +49,20 @@ export class GroqProvider implements ILLMProvider {
   }
 
   private formatSummary(payload: ScanPayload): string {
+    const isBot = Boolean(payload.isBot);
+    const entityHeader = isBot
+      ? "نوع الكيان: بوت (Telegram Bot)\nتنبيه فحص أمني: هذا الكيان عبارة عن بوت تيليجرام. يجب فحص وصفه وأوامره وسلوكه والتحقق بدقة من خلوه من مخالفات البوتات: القمار والمراهنات (Gambling/Betting)، وبوتات التعارف والمواعدة والدردشة العشوائية (Dating/Anonymous Chat)، وبوتات البحث والتنزيل وسحب الفيديو من منصات المقاطع (YouTube, TikTok, Instagram Video Downloaders)."
+      : "نوع الكيان: قناة / مجموعة (Channel / Group)";
+
     const lines: string[] = [
-      "=== بيانات القناة المراد فحصها ===",
-      `معرف القناة: ${payload.channelId}`,
-      `عنوان القناة: ${payload.title}`
+      "=== بيانات الكيان المراد فحصه ===",
+      entityHeader,
+      `المعرف: ${payload.channelId}`,
+      `الاسم / العنوان: ${payload.title}`
     ];
-    if (payload.username) lines.push(`المعرف: @${payload.username}`);
+    if (payload.username) lines.push(`اسم المستخدم: @${payload.username}`);
     if (payload.description) lines.push(`الوصف: ${payload.description}`);
-    lines.push("\n=== عينات الرسائل المنشورة حديثاً ===");
+    lines.push("\n=== عينات الرسائل والأوامر المنشورة حديثاً ===");
     if (payload.messages && payload.messages.length > 0) {
       payload.messages.slice(0, 25).forEach((msg, idx) => {
         lines.push(`[${idx + 1}] ${msg}`);

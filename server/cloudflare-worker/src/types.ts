@@ -52,6 +52,8 @@ export interface ScanPayload {
   imageMimeType?: string;
   preferredProvider?: string;
   preferredModel?: string;
+  isBot?: boolean;
+  forceRescan?: boolean;
 }
 
 export interface ScanVerdict {

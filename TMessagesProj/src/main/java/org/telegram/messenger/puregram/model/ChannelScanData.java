@@ -5,6 +5,8 @@ import java.util.List;
 
 public class ChannelScanData {
     public long channelId;
+    public boolean isBot = false;
+    public boolean forceRescan = false;
     public String channelTitle = "";
     public String channelUsername = "";
     public String channelDescription = "";

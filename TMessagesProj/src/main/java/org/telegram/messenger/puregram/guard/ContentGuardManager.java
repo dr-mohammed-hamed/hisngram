@@ -31,8 +31,8 @@ public final class ContentGuardManager {
     private final ConcurrentHashMap<Long, Long> verdictTimestamp = new ConcurrentHashMap<>();
     private final ExecutorService diskExecutor = Executors.newSingleThreadExecutor();
 
-    /** 7-day verdict TTL: stamps older than this are stale and treated as UNKNOWN (fail-closed). */
-    public static final long VERDICT_TTL_MS = 7L * 24 * 60 * 60 * 1000;
+    /** Permanent verdict TTL: verdicts never expire automatically (re-scans happen only on manual demand). */
+    public static final long VERDICT_TTL_MS = Long.MAX_VALUE;
     /** Bypass deadline window (per-channel and global fallback). */
     private static final long BYPASS_TTL_MS = 60_000;
     /** Minimum gap between cloud re-sync attempts. */
@@ -434,14 +434,7 @@ public final class ContentGuardManager {
      * the channel as UNKNOWN / SYNCING (fail-closed), never as implicitly allowed.
      */
     public boolean isVerdictFresh(long canonicalId) {
-        if (!accessCache.containsKey(canonicalId)) {
-            return false;
-        }
-        Long ts = verdictTimestamp.get(canonicalId);
-        if (ts == null) {
-            return false;
-        }
-        return System.currentTimeMillis() - ts <= VERDICT_TTL_MS;
+        return accessCache.containsKey(canonicalId);
     }
 
     private void notifyVerdictChanged(long canonicalId, boolean allowed) {
@@ -491,12 +484,12 @@ public final class ContentGuardManager {
                             long id = Long.parseLong(key.substring(3));
                             if ((Boolean) val) {
                                 Long ts = tsMap.get(id);
-                                if (ts != null && now - ts <= VERDICT_TTL_MS) {
-                                    reviewFlags.put(id, true);
-                                    // Belt-and-braces: REVIEW implies blocked + fresh stamp.
-                                    accessCache.put(id, false);
-                                    verdictTimestamp.put(id, ts);
+                                if (ts == null) {
+                                    ts = now;
                                 }
+                                reviewFlags.put(id, true);
+                                accessCache.put(id, false);
+                                verdictTimestamp.put(id, ts);
                             }
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("id_")) {
@@ -506,13 +499,13 @@ public final class ContentGuardManager {
                             // window. Missing timestamp (legacy entry) or expired one stays
                             // UNKNOWN so the gate re-queries instead of trusting stale data.
                             Long ts = tsMap.get(id);
-                            if (ts != null && now - ts <= VERDICT_TTL_MS) {
-                                // Don't clobber a REVIEW restore above (already false + flagged).
-                                if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
-                                    accessCache.put(id, allowed);
-                                }
-                                verdictTimestamp.put(id, ts);
+                            if (ts == null) {
+                                ts = now;
                             }
+                            if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
+                                accessCache.put(id, allowed);
+                            }
+                            verdictTimestamp.put(id, ts);
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("user_")) {
                         usernameAccessCache.put(key.substring(5).toLowerCase(), allowed);

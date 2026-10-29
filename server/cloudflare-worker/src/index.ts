@@ -109,7 +109,7 @@ export default {
 
         const channelIdStr = String(payload.channelId).trim();
 
-        // 2a. Check D1 Centralized Cache
+        // 2a. Check D1 Centralized Cache (Permanent Cache unless forceRescan is requested)
         const cachedRow = await env.DB.prepare(
           "SELECT verdict, reason, confidence, details, scanned_at FROM ChannelVerdicts WHERE channel_id = ?"
         ).bind(channelIdStr).first<{
@@ -120,8 +120,7 @@ export default {
           scanned_at: number;
         }>();
 
-        const now = Date.now();
-        if (cachedRow && (now - cachedRow.scanned_at < SEVEN_DAYS_MS)) {
+        if (cachedRow && !payload.forceRescan) {
           const isBanned = cachedRow.verdict.toLowerCase() === "blocked";
           const cachedVerdict: ScanVerdict = {
             shouldBan: isBanned,

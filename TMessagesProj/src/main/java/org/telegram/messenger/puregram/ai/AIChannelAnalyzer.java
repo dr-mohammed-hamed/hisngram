@@ -114,6 +114,8 @@ public class AIChannelAnalyzer {
 
                 JSONObject payload = new JSONObject();
                 payload.put("channelId", String.valueOf(data.channelId));
+                payload.put("isBot", data.isBot);
+                payload.put("forceRescan", data.forceRescan);
                 payload.put("title", data.channelTitle != null ? data.channelTitle : "");
                 payload.put("username", data.channelUsername != null ? data.channelUsername : "");
                 payload.put("description", data.channelDescription != null ? data.channelDescription : "");
