@@ -208,7 +208,7 @@ public final class ContentGuardManager {
         }
 
         // Fallback for missing or extra -100 prefix (Native Telegram channels vs chats)
-        if (chatId < 0 && !String.valueOf(chatId).startsWith("-100")) {
+        if (chatId < 0 && chatId > -1000000000000L) {
             long potentialChannelId = -1000000000000L + chatId;
             if (Boolean.TRUE.equals(reviewFlags.get(potentialChannelId))) {
                 return false;
@@ -216,7 +216,7 @@ public final class ContentGuardManager {
             if (accessCache.containsKey(potentialChannelId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialChannelId));
             }
-        } else if (chatId < -1000000000000L) {
+        } else if (chatId <= -1000000000000L) {
             long potentialBasicChatId = chatId + 1000000000000L;
             if (Boolean.TRUE.equals(reviewFlags.get(potentialBasicChatId))) {
                 return false;
@@ -248,7 +248,7 @@ public final class ContentGuardManager {
             return Boolean.TRUE.equals(accessCache.get(chatId)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
         }
 
-        if (chatId < 0 && !String.valueOf(chatId).startsWith("-100")) {
+        if (chatId < 0 && chatId > -1000000000000L) {
             long potentialChannelId = -1000000000000L + chatId;
             if (Boolean.TRUE.equals(reviewFlags.get(potentialChannelId))) {
                 return ChannelStatus.REVIEW;
@@ -256,7 +256,7 @@ public final class ContentGuardManager {
             if (accessCache.containsKey(potentialChannelId)) {
                 return Boolean.TRUE.equals(accessCache.get(potentialChannelId)) ? ChannelStatus.ALLOWED : ChannelStatus.BLOCKED;
             }
-        } else if (chatId < -1000000000000L) {
+        } else if (chatId <= -1000000000000L) {
             long potentialBasicChatId = chatId + 1000000000000L;
             if (Boolean.TRUE.equals(reviewFlags.get(potentialBasicChatId))) {
                 return ChannelStatus.REVIEW;

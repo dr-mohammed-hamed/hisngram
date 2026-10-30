@@ -66,8 +66,9 @@ public final class ChannelAccessGate {
      */
     public static long toCanonicalId(long id, boolean isChannel) {
         if (id < 0) {
-            String str = String.valueOf(id);
-            if (str.startsWith("-100")) return id;
+            if (id <= -1000000000000L) {
+                return id;
+            }
             return isChannel ? (-1000000000000L + id) : id;
         }
         return isChannel ? (-1000000000000L - id) : -id;

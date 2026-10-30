@@ -36,6 +36,7 @@ public class PuregramGateView extends FrameLayout {
     private boolean scanning;
     private ChannelAccessGate.Verdict currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
     private int titleColorKey = Theme.key_dialogTextBlack;
+    private long currentCanonicalId = 0L;
 
     public PuregramGateView(Context context) {
         super(context);
@@ -104,6 +105,15 @@ public class PuregramGateView extends FrameLayout {
         setVerdict(blocked ? ChannelAccessGate.Verdict.BLOCKED : ChannelAccessGate.Verdict.UNKNOWN);
     }
 
+    public void setCanonicalId(long canonicalId) {
+        this.currentCanonicalId = canonicalId;
+    }
+
+    public void setVerdict(ChannelAccessGate.Verdict verdict, long canonicalId) {
+        this.currentCanonicalId = canonicalId;
+        setVerdict(verdict);
+    }
+
     /** Decide-based setter: maps ChannelAccessGate.decide() verdicts to the lock copies (incl. REVIEW grey-zone). */
     public void setVerdict(ChannelAccessGate.Verdict verdict) {
         if (verdict == null) {
@@ -138,6 +148,8 @@ public class PuregramGateView extends FrameLayout {
         titleView.setTextColor(Theme.getColor(titleColorKey));
         subtitleView.setText("لم يتم التحقق من هذه القناة بعد.\nاضغط زر الفحص اليدوي للمتابعة.");
         subtitleView.setContentDescription("لم يتم التحقق من هذه القناة بعد");
+        scanButton.setText("فحص القناة يدويًا");
+        scanButton.setAlpha(1f);
     }
 
     public void setBlocked() {
@@ -146,7 +158,16 @@ public class PuregramGateView extends FrameLayout {
         titleView.setText("🚫 محظورة");
         titleView.setContentDescription("🚫 محظورة");
         titleView.setTextColor(Theme.getColor(titleColorKey));
-        subtitleView.setText("هذه القناة تخالف سياسات التطبيق.\nيمكنك إعادة الفحص يدويًا.");
+        if (currentCanonicalId != 0 && !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(currentCanonicalId)) {
+            String remaining = org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().formatRemainingTime(currentCanonicalId);
+            subtitleView.setText("هذه القناة تخالف سياسات التطبيق.\nتم الفحص مؤخراً. مهلة إعادة الفحص: " + remaining + ".");
+            scanButton.setText("إعادة الفحص (" + remaining + ")");
+            scanButton.setAlpha(0.7f);
+        } else {
+            subtitleView.setText("هذه القناة تخالف سياسات التطبيق.\nيمكنك إعادة الفحص يدويًا.");
+            scanButton.setText("فحص القناة يدويًا");
+            scanButton.setAlpha(1f);
+        }
         subtitleView.setContentDescription("هذه القناة تخالف سياسات التطبيق");
     }
 
@@ -161,7 +182,16 @@ public class PuregramGateView extends FrameLayout {
         titleView.setText("⚠️ قيد المراجعة");
         titleView.setContentDescription("⚠️ قيد المراجعة");
         titleView.setTextColor(Theme.getColor(titleColorKey));
-        subtitleView.setText("نتيجة الفحص غير حاسمة وهذه القناة مقفلة مؤقتًا.\nأعد الفحص اليدوي لاحقًا لاتخاذ قرار نهائي.");
+        if (currentCanonicalId != 0 && !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(currentCanonicalId)) {
+            String remaining = org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().formatRemainingTime(currentCanonicalId);
+            subtitleView.setText("نتيجة الفحص غير حاسمة وهذه القناة مقفلة مؤقتًا.\nتم الفحص مؤخراً. مهلة إعادة الفحص: " + remaining + ".");
+            scanButton.setText("إعادة الفحص (" + remaining + ")");
+            scanButton.setAlpha(0.7f);
+        } else {
+            subtitleView.setText("نتيجة الفحص غير حاسمة وهذه القناة مقفلة مؤقتًا.\nأعد الفحص اليدوي لاحقًا لاتخاذ قرار نهائي.");
+            scanButton.setText("فحص القناة يدويًا");
+            scanButton.setAlpha(1f);
+        }
         subtitleView.setContentDescription("نتيجة الفحص غير حاسمة والقناة مقفلة مؤقتا");
     }
 
@@ -192,11 +222,23 @@ public class PuregramGateView extends FrameLayout {
 
     public void setScanning(boolean scanning) {
         this.scanning = scanning;
-        scanButton.setText(scanning ? "جاري الفحص..." : "فحص القناة يدويًا");
-        scanButton.setAlpha(scanning ? 0.6f : 1f);
-        scanButton.setContentDescription(scanning
-                ? "جاري الفحص... يرجى الانتظار"
-                : "فحص القناة يدويًا — يبدأ فحص الذكاء الاصطناعي يدويًا");
+        if (scanning) {
+            scanButton.setText("جاري الفحص...");
+            scanButton.setAlpha(0.6f);
+            scanButton.setContentDescription("جاري الفحص... يرجى الانتظار");
+        } else {
+            if (currentVerdict == ChannelAccessGate.Verdict.BLOCKED) {
+                setBlocked();
+            } else if (currentVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                setReview();
+            } else if (currentVerdict == ChannelAccessGate.Verdict.SYNCING) {
+                setOfflineStale();
+                scanButton.setText("فحص القناة يدويًا");
+                scanButton.setAlpha(1f);
+            } else {
+                setUnknown();
+            }
+        }
     }
 
     public boolean isScanning() {

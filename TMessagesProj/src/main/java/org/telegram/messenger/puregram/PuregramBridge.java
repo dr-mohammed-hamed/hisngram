@@ -63,7 +63,10 @@ public final class PuregramBridge {
             return;
         }
 
-        long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
+        boolean isChannel = (res instanceof TLRPC.TL_messages_channelMessages)
+                || (dialogId <= -1000000000000L)
+                || ChatObject.isChannel(-dialogId, UserConfig.selectedAccount);
+        long canonicalId = toCanonicalDialogId(dialogId, isChannel);
         boolean allowed = ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
 
         if (!allowed) {
@@ -151,7 +154,10 @@ public final class PuregramBridge {
                 }
             }
         } else if (dialogId < 0) {
-            long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
+            boolean isChannel = (dialogId <= -1000000000000L)
+                    || (mo.messageOwner != null && mo.messageOwner.peer_id instanceof TLRPC.TL_peerChannel)
+                    || ChatObject.isChannel(-dialogId, mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount);
+            long canonicalId = toCanonicalDialogId(dialogId, isChannel);
             if (isExplicitlyLocked(canonicalId, null) || !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null)) {
                 if (!ContentGuardManager.isBypassModeForChannel(canonicalId) && !ContentGuardManager.getInstance().isScanning(canonicalId)) {
                     return true;
@@ -220,7 +226,10 @@ public final class PuregramBridge {
                     return !ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null);
                 }
             } else if (dialogId < 0) {
-                long canonicalId = dialogId > -1000000000000L ? toCanonicalDialogId(dialogId, false) : toCanonicalDialogId(dialogId, true);
+                boolean isChannel = (dialogId <= -1000000000000L)
+                        || (mo.messageOwner != null && mo.messageOwner.peer_id instanceof TLRPC.TL_peerChannel)
+                        || ChatObject.isChannel(-dialogId, mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount);
+                long canonicalId = toCanonicalDialogId(dialogId, isChannel);
                 if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
                 return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);
             }
@@ -303,7 +312,8 @@ public final class PuregramBridge {
     // 5. تصفية الإعلانات الممولة
     public static boolean shouldBlockAds(long dialogId) {
         if (dialogId >= 0) return false;
-        if (dialogId > -1000000000000L) {
+        boolean isChannel = (dialogId <= -1000000000000L) || ChatObject.isChannel(-dialogId, UserConfig.selectedAccount);
+        if (!isChannel) {
             // Basic TL_chat: same explicit-only rule as media — BLOCKED/REVIEW lock
             // ads, UNKNOWN passes (cold-start safe). Choice commented in
             // {@link #isExplicitlyLocked(long, String)}.

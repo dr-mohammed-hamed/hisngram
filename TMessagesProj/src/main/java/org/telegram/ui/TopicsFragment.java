@@ -2872,7 +2872,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                         try {
                             TLRPC.Chat lockedChat = getCurrentChat();
                             String u = lockedChat != null ? lockedChat.username : null;
-                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, lockedChat));
+                            gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, lockedChat), gateCanonicalId);
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);
                         }
@@ -2916,6 +2916,11 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 if (chat == null || gateView == null) {
                     return;
                 }
+                long targetId = gateCanonicalId;
+                if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(targetId)) {
+                    org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(TopicsFragment.this, chat);
+                    return;
+                }
                 gateView.setScanning(true);
                 org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(TopicsFragment.this, chat);
                 AndroidUtilities.runOnUIThread(() -> {
@@ -2930,6 +2935,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username, chat);
             // Verdict-driven copy (REVIEW shows the golden review lock).
+            gateView.setCanonicalId(gateCanonicalId);
             gateView.setVerdict(verdict);
         } else {
             gateView.setVerdictText(false);

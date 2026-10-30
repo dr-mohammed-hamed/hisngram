@@ -3333,6 +3333,11 @@ public class ChatActivity extends BaseFragment implements
         clearOnLoadAndScrollOffset = top;
     }
 
+    public void reloadMessages() {
+        firstMessagesLoaded = false;
+        firstLoadMessages();
+    }
+
     public void firstLoadMessages() {
         if (firstMessagesLoaded) {
             return;
@@ -3461,10 +3466,10 @@ public class ChatActivity extends BaseFragment implements
                         try {
                             if (currentChat != null) {
                                 String u = currentChat.username;
-                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat), gateCanonicalId);
                             } else if (currentUser != null && currentUser.bot) {
                                 String u = currentUser.username;
-                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, u, currentUser));
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, u, currentUser), gateCanonicalId);
                             }
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);
@@ -3515,10 +3520,19 @@ public class ChatActivity extends BaseFragment implements
                 if (gateView == null) {
                     return;
                 }
+                long targetId = gateCanonicalId;
                 if (currentChat != null) {
+                    if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(targetId)) {
+                        org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentChat);
+                        return;
+                    }
                     gateView.setScanning(true);
                     org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentChat);
                 } else if (currentUser != null && currentUser.bot) {
+                    if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(targetId)) {
+                        org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentUser);
+                        return;
+                    }
                     gateView.setScanning(true);
                     org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ChatActivity.this, currentUser);
                 }
@@ -3532,10 +3546,12 @@ public class ChatActivity extends BaseFragment implements
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
+            gateView.setCanonicalId(gateCanonicalId);
             gateView.setVerdict(verdict);
         } else if (currentUser != null && currentUser.bot) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, currentUser.username, currentUser);
+            gateView.setCanonicalId(gateCanonicalId);
             gateView.setVerdict(verdict);
         } else {
             gateView.setVerdictText(false);

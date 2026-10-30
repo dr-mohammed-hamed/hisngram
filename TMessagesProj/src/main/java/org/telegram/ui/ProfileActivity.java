@@ -6036,12 +6036,21 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (gateView == null || gateView.isScanning()) {
                     return;
                 }
+                long targetId = gateCanonicalId;
                 if (currentChat != null) {
+                    if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(targetId)) {
+                        org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ProfileActivity.this, currentChat);
+                        return;
+                    }
                     gateView.setScanning(true);
                     org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ProfileActivity.this, currentChat);
                 } else {
                     TLRPC.User botUser = getMessagesController().getUser(userId);
                     if (botUser != null && botUser.bot) {
+                        if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(targetId)) {
+                            org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ProfileActivity.this, botUser);
+                            return;
+                        }
                         gateView.setScanning(true);
                         org.telegram.messenger.puregram.ui.PuregramScanUIHelper.startScan(ProfileActivity.this, botUser);
                     } else {
@@ -6062,12 +6071,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
+            gateView.setCanonicalId(gateCanonicalId);
             gateView.setVerdict(verdict);
         } else {
             TLRPC.User botUser = getMessagesController().getUser(userId);
             if (botUser != null && botUser.bot) {
                 org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                         org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, botUser.username, botUser);
+                gateView.setCanonicalId(gateCanonicalId);
                 gateView.setVerdict(verdict);
             } else {
                 gateView.setVerdictText(false);
@@ -6140,11 +6151,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                         try {
                             if (currentChat != null) {
                                 String u = currentChat.username;
-                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat));
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, u, currentChat), gateCanonicalId);
                             } else {
                                 TLRPC.User botUser = getMessagesController().getUser(userId);
                                 String u = botUser != null ? botUser.username : null;
-                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, u, botUser));
+                                gateView.setVerdict(org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, u, botUser), gateCanonicalId);
                             }
                         } catch (Exception ignored) {
                             gateView.setVerdictText(true);

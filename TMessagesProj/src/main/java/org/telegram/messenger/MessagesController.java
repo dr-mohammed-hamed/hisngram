@@ -22862,13 +22862,24 @@ public class MessagesController extends BaseController implements NotificationCe
                 AlertDialog.Builder builder = new AlertDialog.Builder(
                         gateFragment.getParentActivity(), gateFragment.getResourceProvider());
                 boolean isChannel = ChatObject.isChannel(gateChat);
+                long canonicalId = ChannelAccessGate.toCanonicalId(gateChat.id, isChannel);
+                boolean inCooldown = !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(canonicalId);
+                String remaining = inCooldown ? org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().formatRemainingTime(canonicalId) : "";
                 String peerType = isChannel ? "القناة" : "المجموعة";
                 if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
                     builder.setTitle(isChannel ? "🚫 قناة محظورة" : "🚫 مجموعة محظورة");
-                    builder.setMessage("هذه " + peerType + " تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
+                    if (inCooldown) {
+                        builder.setMessage("هذه " + peerType + " تخالف سياسات التطبيق ولا يمكن فتحها.\nتم الفحص مؤخراً، يمكنك إعادة الفحص بعد: " + remaining + ".");
+                    } else {
+                        builder.setMessage("هذه " + peerType + " تخالف سياسات التطبيق ولا يمكن فتحها.\nيمكنك طلب فحص يدوي جديد عبر الزر أدناه.");
+                    }
                 } else if (gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
                     builder.setTitle("⚠️ بانتظار مراجعة");
-                    builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\n" + peerType + " مقفلة احترازياً حتى إعادة الفحص — اضغط «افحص " + peerType + " يدوياً» للبدء.");
+                    if (inCooldown) {
+                        builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\n" + peerType + " مقفلة احترازياً — تم الفحص مؤخراً، مهلة إعادة الفحص: " + remaining + ".");
+                    } else {
+                        builder.setMessage("نتيجة الفحص غير حاسمة وتحتاج مراجعة بشرية.\n" + peerType + " مقفلة احترازياً حتى إعادة الفحص — اضغط «افحص " + peerType + " يدوياً» للبدء.");
+                    }
                 } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
                     builder.setTitle("📡 لا اتصال — الحكم السابق منتهي");
                     builder.setMessage("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا — لا يوجد فحص تلقائي.");
@@ -22876,7 +22887,8 @@ public class MessagesController extends BaseController implements NotificationCe
                     builder.setTitle(isChannel ? "🔒 قناة غير مفحوصة" : "🔒 مجموعة غير مفحوصة");
                     builder.setMessage("لم يتم التحقق من هذه " + peerType + " بعد، ولا يمكن فتحها قبل فحص الذكاء الاصطناعي.\nاضغط «افحص " + peerType + " يدوياً» للبدء — لا يوجد فحص تلقائي.");
                 }
-                builder.setPositiveButton("افحص " + peerType + " يدوياً", (dialog, which) -> {
+                String posBtn = inCooldown ? ("إعادة الفحص (" + remaining + ")") : ("افحص " + peerType + " يدوياً");
+                builder.setPositiveButton(posBtn, (dialog, which) -> {
                     try {
                         PuregramScanUIHelper.startScan(gateFragment, gateChat);
                     } catch (Exception e) {
@@ -22906,12 +22918,22 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 AlertDialog.Builder builder = new AlertDialog.Builder(
                         gateFragment.getParentActivity(), gateFragment.getResourceProvider());
+                boolean inCooldown = !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(gateBot.id);
+                String remaining = inCooldown ? org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().formatRemainingTime(gateBot.id) : "";
                 if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED) {
-                    builder.setTitle("🚫 بوت محظور");
-                    builder.setMessage("هذا البوت يخالف معايير النقاء العائلي ولا يمكن فتحه.\nيمكنك طلب فحص جديد بالذكاء الاصطناعي عبر الزر أدناه.");
+                builder.setTitle("🚫 بوت محظور");
+                    if (inCooldown) {
+                        builder.setMessage("هذا البوت يخالف معايير النقاء العائلي ولا يمكن فتحه.\nتم الفحص مؤخراً، يمكنك إعادة الفحص بعد: " + remaining + ".");
+                    } else {
+                        builder.setMessage("هذا البوت يخالف معايير النقاء العائلي ولا يمكن فتحه.\nيمكنك طلب فحص جديد بالذكاء الاصطناعي عبر الزر أدناه.");
+                    }
                 } else if (gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
                     builder.setTitle("⚠️ بوت قيد المراجعة");
-                    builder.setMessage("نتيجة فحص البوت غير حاسمة وتحتاج مراجعة.\nالبوت مقفل احترازياً — اضغط «افحص البوت بالذكاء الاصطناعي» للبدء.");
+                    if (inCooldown) {
+                        builder.setMessage("نتيجة فحص البوت غير حاسمة وتحتاج مراجعة.\nالبوت مقفل احترازياً — تم الفحص مؤخراً، مهلة إعادة الفحص: " + remaining + ".");
+                    } else {
+                        builder.setMessage("نتيجة فحص البوت غير حاسمة وتحتاج مراجعة.\nالبوت مقفل احترازياً — اضغط «افحص البوت بالذكاء الاصطناعي» للبدء.");
+                    }
                 } else if (gateVerdict == ChannelAccessGate.Verdict.SYNCING) {
                     builder.setTitle("📡 تعذر الاتصال بالخادم");
                     builder.setMessage("تعذّر الوصول إلى السحابة للتحقق من البوت.\nأعد المحاولة عند توفر الاتصال.");
@@ -22919,7 +22941,8 @@ public class MessagesController extends BaseController implements NotificationCe
                     builder.setTitle("🔒 بوت غير مفحوص");
                     builder.setMessage("هذا البوت لم يتم التحقق منه بعد، ولا يمكن استخدامه قبل فحص الذكاء الاصطناعي.\nاضغط «افحص البوت بالذكاء الاصطناعي» للبدء.");
                 }
-                builder.setPositiveButton("افحص البوت بالذكاء الاصطناعي", (dialog, which) -> {
+                String botPosBtn = inCooldown ? ("إعادة الفحص (" + remaining + ")") : "افحص البوت بالذكاء الاصطناعي";
+                builder.setPositiveButton(botPosBtn, (dialog, which) -> {
                     try {
                         PuregramScanUIHelper.startScan(gateFragment, gateBot);
                     } catch (Exception e) {
@@ -22932,6 +22955,27 @@ public class MessagesController extends BaseController implements NotificationCe
                 FileLog.e(e);
             }
         });
+    }
+
+    public static void presentChatWithCloudNotice(BaseFragment fragment, Bundle bundle, boolean isBot) {
+        if (fragment == null || bundle == null) {
+            return;
+        }
+        try {
+            ChatActivity chatActivity = new ChatActivity(bundle);
+            if (fragment.presentFragment(chatActivity)) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    try {
+                        String notice = isBot ? "✅ تم التحقق من البوت مسبقاً عبر السحابة" : "✅ تم التحقق من القناة مسبقاً عبر السحابة";
+                        org.telegram.ui.Components.BulletinFactory.of(chatActivity)
+                                .createSimpleBulletin(org.telegram.messenger.R.raw.done, notice)
+                                .show();
+                    } catch (Exception ignored) {}
+                }, 300);
+            }
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     public boolean checkCanOpenChat(Bundle bundle, BaseFragment fragment) {
@@ -23010,7 +23054,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (status == ChannelStatus.ALLOWED) {
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
-                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                    presentChatWithCloudNotice(fragment, bundleCopy, false);
                                 } catch (Exception e) {
                                     FileLog.e(e);
                                 }
@@ -23055,7 +23099,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (status == ChannelStatus.ALLOWED) {
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
-                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                    presentChatWithCloudNotice(fragment, bundleCopy, false);
                                 } catch (Exception e) {
                                     FileLog.e(e);
                                 }
@@ -23111,7 +23155,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (status == ChannelStatus.ALLOWED) {
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
-                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                    presentChatWithCloudNotice(fragment, bundleCopy, true);
                                 } catch (Exception e) {
                                     FileLog.e(e);
                                 }
@@ -23152,7 +23196,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (status == ChannelStatus.ALLOWED) {
                             AndroidUtilities.runOnUIThread(() -> {
                                 try {
-                                    fragment.presentFragment(new ChatActivity(bundleCopy));
+                                    presentChatWithCloudNotice(fragment, bundleCopy, true);
                                 } catch (Exception e) {
                                     FileLog.e(e);
                                 }
