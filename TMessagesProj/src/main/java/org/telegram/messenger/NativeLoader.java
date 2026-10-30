@@ -85,6 +85,7 @@ public class NativeLoader {
                 System.load(destLocalFile.getAbsolutePath());
                 nativeLoaded = true;
             } catch (Error e) {
+                android.util.Log.e("tmessages", "NativeLoader normal lib load failed: " + LIB_NAME, e);
                 FileLog.e(e);
             }
             return true;
@@ -124,6 +125,7 @@ public class NativeLoader {
                 }
                 return;
             } catch (Error e) {
+                android.util.Log.e("tmessages", "NativeLoader normal lib load failed: " + LIB_NAME, e);
                 FileLog.e(e);
                 log.append("128: ").append(e).append("\n");
             }

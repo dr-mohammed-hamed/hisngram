@@ -328,7 +328,8 @@ public class ApplicationLoader extends Application {
         try {
             ConnectionsManager.native_setJava(false);
         } catch (UnsatisfiedLinkError error) {
-            throw new RuntimeException("can't load native libraries " +  Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder());
+            android.util.Log.e("tmessages", "can't load native libraries " + Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder() + " log:\n" + NativeLoader.log.toString(), error);
+            throw new RuntimeException("can't load native libraries " + Build.CPU_ABI + " lookup folder " + NativeLoader.getAbiFolder() + " log:\n" + NativeLoader.log.toString(), error);
         }
         new ForegroundDetector(this) {
             @Override
