@@ -27,6 +27,7 @@ import org.telegram.messenger.puregram.ai.AIChannelAnalyzer;
 import org.telegram.messenger.puregram.ai.AIProgressCallback;
 import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
 import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
@@ -46,19 +47,22 @@ public final class PuregramScanUIHelper {
         Activity activity = fragment.getParentActivity();
         if (activity == null) return;
 
-        final long canonicalId = PuregramBridge.toCanonicalDialogId(chat.id, org.telegram.messenger.ChatObject.isChannel(chat));
-        if (TelegramNativeGuardHelper.isNativeViolation(chat)) {
+        final TLRPC.Chat targetChat = ChannelAccessGate.resolveEffectiveChat(chat);
+        if (targetChat == null) return;
+
+        final long canonicalId = PuregramBridge.toCanonicalDialogId(targetChat.id, org.telegram.messenger.ChatObject.isChannel(targetChat));
+        if (TelegramNativeGuardHelper.isNativeViolation(targetChat)) {
             PuregramLog.d("SCAN_START", "Channel has Telegram Native Violation: canonicalId=" + canonicalId + ", skipping AI scan.");
-            ChannelScanResult nativeResult = TelegramNativeGuardHelper.buildNativeBanResult(chat);
+            ChannelScanResult nativeResult = TelegramNativeGuardHelper.buildNativeBanResult(targetChat);
             // Native flags are server-side truth: rescanning an already-BLOCKED
             // channel can never flip the verdict, so skip the redundant cache churn
             // + cloud POST (each rescan tap was re-writing the same blocked row).
-            if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, chat.username) != ChannelStatus.BLOCKED) {
-                CloudChannelSaver.saveToCloud(chat, nativeResult, null);
+            if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, targetChat.username) != ChannelStatus.BLOCKED) {
+                CloudChannelSaver.saveToCloud(targetChat, nativeResult, null);
             } else {
                 PuregramLog.d("SCAN_START", "Already BLOCKED — skipping redundant native re-ban cloud write.");
             }
-            showScanResultDialog(fragment, chat, nativeResult);
+            showScanResultDialog(fragment, targetChat, nativeResult);
             return;
         }
 
@@ -66,12 +70,12 @@ public final class PuregramScanUIHelper {
         // channel goes straight to fail-closed REVIEW without burning an AI round-trip.
         // Gated on UNKNOWN so the "إعادة الفحص" button on a REVIEW channel reaches the
         // real AI scan and can clear a heuristic false-positive.
-        if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, chat.username) == ChannelStatus.UNKNOWN
-                && TelegramNativeGuardHelper.isKeywordSuspicious(chat)) {
+        if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, targetChat.username) == ChannelStatus.UNKNOWN
+                && TelegramNativeGuardHelper.isKeywordSuspicious(targetChat)) {
             PuregramLog.d("SCAN_START", "Explicit keyword hit on title/username: canonicalId=" + canonicalId + ", routing to REVIEW without AI scan.");
-            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(chat);
-            CloudChannelSaver.saveToCloud(chat, keywordResult, null);
-            showScanResultDialog(fragment, chat, keywordResult);
+            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(targetChat);
+            CloudChannelSaver.saveToCloud(targetChat, keywordResult, null);
+            showScanResultDialog(fragment, targetChat, keywordResult);
             return;
         }
 
@@ -88,7 +92,7 @@ public final class PuregramScanUIHelper {
         if (ContentGuardManager.getInstance().isScanning(canonicalId)) {
             return;
         }
-        PuregramLog.d("SCAN_START", "Initiating AI channel scan: id=" + chat.id + " (canonicalId=" + canonicalId + ", username=@" + chat.username + ", title=" + chat.title + ")");
+        PuregramLog.d("SCAN_START", "Initiating AI channel scan: id=" + targetChat.id + " (canonicalId=" + canonicalId + ", username=@" + targetChat.username + ", title=" + targetChat.title + ")");
         ContentGuardManager.getInstance().registerScanningChannel(canonicalId);
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
@@ -167,7 +171,7 @@ public final class PuregramScanUIHelper {
         timerHolder[0] = timer;
         timer.start();
 
-        analyzer.analyzeChannel(chat, new AIAnalysisCallback() {
+        analyzer.analyzeChannel(targetChat, new AIAnalysisCallback() {
             @Override
             public void onSuccess(ChannelScanResult result) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
@@ -181,8 +185,8 @@ public final class PuregramScanUIHelper {
                         timer.cancel();
                         progressDialog.dismiss();
                     } catch (Exception ignored) {}
-                    showScanResultDialog(fragment, chat, result);
-                    CloudChannelSaver.saveToCloud(chat, result, null);
+                    showScanResultDialog(fragment, targetChat, result);
+                    CloudChannelSaver.saveToCloud(targetChat, result, null);
                 });
             }
 
@@ -202,7 +206,7 @@ public final class PuregramScanUIHelper {
                     errorBuilder.setTitle("خطأ في الفحص");
                     errorBuilder.setMessage(error);
                     errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
-                        startScan(fragment, chat);
+                        startScan(fragment, targetChat);
                     });
                     errorBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                     fragment.showDialog(errorBuilder.create());

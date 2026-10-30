@@ -2807,9 +2807,10 @@ public class ChatActivity extends BaseFragment implements
             // startShortPoll path for this creation (message load paths are skipped
             // further down via the same flag). Manual scan only — no auto-scan here.
             if (currentChat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(currentChat)) {
-                long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(currentChat.id, ChatObject.isChannel(currentChat));
+                TLRPC.Chat effective = org.telegram.messenger.puregram.guard.ChannelAccessGate.resolveEffectiveChat(currentChat);
+                long canonical = org.telegram.messenger.puregram.guard.ChannelAccessGate.canonicalIdForChat(effective != null ? effective : currentChat);
                 org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
-                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, currentChat.username, currentChat);
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(canonical, effective != null ? effective.username : currentChat.username, effective != null ? effective : currentChat);
                 if (verdict != org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.ALLOWED) {
                     gateLocked = true;
                     gateCanonicalId = canonical;

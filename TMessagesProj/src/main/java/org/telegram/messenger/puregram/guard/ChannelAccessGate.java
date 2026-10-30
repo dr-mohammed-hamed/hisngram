@@ -79,10 +79,28 @@ public final class ChannelAccessGate {
      * Never matches users / secret chats.
      */
     public static boolean isChatInScope(TLRPC.Chat chat) {
-        if (chat != null && (org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME.equalsIgnoreCase(chat.username) || ChatObject.hasPublicLink(chat, org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME))) {
+        if (chat == null) {
             return false;
         }
-        return chat != null && (ChatObject.isChannel(chat) || chat instanceof TLRPC.TL_chat || chat instanceof TLRPC.TL_chatForbidden);
+        TLRPC.Chat effective = resolveEffectiveChat(chat);
+        if (effective == null) {
+            return false;
+        }
+        try {
+            int account = org.telegram.messenger.UserConfig.selectedAccount;
+            long commId = org.telegram.messenger.puregram.config.PuregramConfig.getInstance().getCommunityChannelId(account);
+            if (commId != 0 && (effective.id == commId || chat.id == commId)) {
+                return false;
+            }
+        } catch (Exception ignored) {
+        }
+        if (org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME.equalsIgnoreCase(effective.username)
+                || org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME.equalsIgnoreCase(chat.username)
+                || ChatObject.hasPublicLink(effective, org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME)
+                || ChatObject.hasPublicLink(chat, org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME)) {
+            return false;
+        }
+        return ChatObject.isChannel(effective) || effective instanceof TLRPC.TL_chat || effective instanceof TLRPC.TL_chatForbidden;
     }
 
     /**
@@ -145,6 +163,14 @@ public final class ChannelAccessGate {
      * it auto-bans and syncs to cloud if not already blocked, then returns BLOCKED immediately.
      */
     public static Verdict decide(long canonicalId, String username, TLRPC.Chat chat) {
+        if (chat != null) {
+            TLRPC.Chat effective = resolveEffectiveChat(chat);
+            if (effective != null && effective != chat) {
+                canonicalId = canonicalIdForChat(effective);
+                username = effective.username;
+                chat = effective;
+            }
+        }
         ContentGuardManager mgr = ContentGuardManager.getInstance();
         if (chat != null && TelegramNativeGuardHelper.isNativeViolation(chat)) {
             // Deliberately not atomic: a simultaneous second gate call can re-fire the
@@ -198,6 +224,19 @@ public final class ChannelAccessGate {
                     }
                 } catch (Exception ignored) {
                 }
+            } else if (ChatObject.isMonoForum(chat)) {
+                try {
+                    int account = org.telegram.messenger.UserConfig.selectedAccount;
+                    org.telegram.messenger.MessagesController mc =
+                            org.telegram.messenger.MessagesController.getInstance(account);
+                    if (mc != null) {
+                        TLRPC.Chat parent = mc.getMonoForumLinkedChat(chat.id);
+                        if (parent != null) {
+                            return parent;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception ignored) {
         }
@@ -205,37 +244,21 @@ public final class ChannelAccessGate {
     }
 
     /**
-     * Canonical id for a chat object, migration-aware: if the chat carries
-     * {@code migrated_to}, the returned id is the NEW (migrated) channel's
-     * canonical id. Single source of truth for the id formula itself remains
-     * {@link #toCanonicalId(long, boolean)} — this helper only selects WHICH
-     * chat id to canonicalize. Never throws; returns 0 on null input.
+     * Canonical id for a chat object, migration-aware and monoforum-aware:
+     * resolves effective parent/target chat before computing canonical id.
+     * Single source of truth for the id formula itself remains
+     * {@link #toCanonicalId(long, boolean)}. Never throws; returns 0 on null input.
      */
     public static long canonicalIdForChat(TLRPC.Chat chat) {
         if (chat == null) {
             return 0;
         }
-        try {
-            if (chat.migrated_to != null && chat.migrated_to.channel_id != 0) {
-                long newId = chat.migrated_to.channel_id;
-                try {
-                    int account = org.telegram.messenger.UserConfig.selectedAccount;
-                    org.telegram.messenger.MessagesController mc =
-                            org.telegram.messenger.MessagesController.getInstance(account);
-                    if (mc != null) {
-                        TLRPC.Chat fresh = mc.getChat(newId);
-                        if (fresh != null) {
-                            return toCanonicalId(fresh.id, ChatObject.isChannel(fresh));
-                        }
-                    }
-                } catch (Exception ignored) {
-                }
-                return toCanonicalId(newId, true);
-            }
-        } catch (Exception ignored) {
+        TLRPC.Chat effective = resolveEffectiveChat(chat);
+        if (effective == null) {
+            return 0;
         }
         try {
-            return toCanonicalId(chat.id, ChatObject.isChannel(chat));
+            return toCanonicalId(effective.id, ChatObject.isChannel(effective));
         } catch (Exception ignored) {
             return 0;
         }

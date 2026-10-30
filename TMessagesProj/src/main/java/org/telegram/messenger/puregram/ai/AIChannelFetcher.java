@@ -61,19 +61,25 @@ public final class AIChannelFetcher {
             return;
         }
 
-        if (chat instanceof TLRPC.TL_channelForbidden || chat instanceof TLRPC.TL_chatForbidden) {
+        final TLRPC.Chat targetChat = ChannelAccessGate.resolveEffectiveChat(chat);
+        if (targetChat == null) {
+            callback.onError("كائن القناة غير متوفر.");
+            return;
+        }
+
+        if (targetChat instanceof TLRPC.TL_channelForbidden || targetChat instanceof TLRPC.TL_chatForbidden) {
             callback.onError("هذه القناة ميتة أو غير متاحة ولا يمكن فحصها. غادر القناة من صفحة معلومات القناة.");
             return;
         }
 
-        long chatId = chat.id;
+        long chatId = targetChat.id;
         long accessHash = 0;
-        if (chat instanceof TLRPC.TL_channel) {
-            accessHash = ((TLRPC.TL_channel) chat).access_hash;
+        if (targetChat instanceof TLRPC.TL_channel) {
+            accessHash = ((TLRPC.TL_channel) targetChat).access_hash;
         }
 
         TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
-        boolean isChannel = ChatObject.isChannel(chat);
+        boolean isChannel = ChatObject.isChannel(targetChat);
 
         if (isChannel) {
             req.peer = new TLRPC.TL_inputPeerChannel();
@@ -107,7 +113,7 @@ public final class AIChannelFetcher {
 
                 if (response instanceof TLRPC.messages_Messages) {
                     TLRPC.messages_Messages res = (TLRPC.messages_Messages) response;
-                    executor.execute(() -> processRawMessages(chat, res, progressCallback, callback));
+                    executor.execute(() -> processRawMessages(targetChat, res, progressCallback, callback));
                 } else {
                     mainHandler.post(() -> callback.onError("استجابة غير متوقعة من السيرفر."));
                 }

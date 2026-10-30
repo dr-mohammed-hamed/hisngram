@@ -109,7 +109,7 @@ public class AIChannelAnalyzer {
                 }
 
                 conn.setConnectTimeout(15000);
-                conn.setReadTimeout(30000);
+                conn.setReadTimeout(60000);
                 conn.setDoOutput(true);
 
                 JSONObject payload = new JSONObject();
@@ -203,6 +203,11 @@ public class AIChannelAnalyzer {
                     mainHandler.post(() -> callback.onError(err));
                 }
 
+            } catch (java.net.SocketTimeoutException e) {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.e(e);
+                }
+                mainHandler.post(() -> callback.onError("انتهت مهلة انتظار استجابة خادم الفحص (استغرق التحليل وقتاً أطول من المعتاد). تم تسجيل الطلب، يرجى إعادة المحاولة."));
             } catch (Exception e) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e(e);
