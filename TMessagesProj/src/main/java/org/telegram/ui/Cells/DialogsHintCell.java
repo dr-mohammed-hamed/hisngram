@@ -82,13 +82,13 @@ public class DialogsHintCell extends FrameLayout {
         parentView = new LinearLayout(context);
         parentView.setOrientation(LinearLayout.HORIZONTAL);
         if (LocaleController.isRTL) {
-            parentView.addView(contentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 7, 0, 7, 0));
-            parentView.addView(avatarsImageView, LayoutHelper.createFrame(0, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 0, 0, -2, 0));
-            parentView.addView(imageView, LayoutHelper.createFrame(36, 36, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, -2, 0));
+            parentView.addView(contentView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f, Gravity.CENTER_VERTICAL, 7, 0, 7, 0));
+            parentView.addView(avatarsImageView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 0, 0, -2, 0));
+            parentView.addView(imageView, LayoutHelper.createLinear(36, 36, Gravity.CENTER_VERTICAL | Gravity.RIGHT, 0, 0, -2, 0));
         } else {
-            parentView.addView(imageView, LayoutHelper.createFrame(36, 36, Gravity.CENTER_VERTICAL | Gravity.LEFT, -2, 0, 0, 0));
-            parentView.addView(avatarsImageView, LayoutHelper.createFrame(0, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, -2, 0, 0, 0));
-            parentView.addView(contentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, 7, 0, 7, 0));
+            parentView.addView(imageView, LayoutHelper.createLinear(36, 36, Gravity.CENTER_VERTICAL | Gravity.LEFT, -2, 0, 0, 0));
+            parentView.addView(avatarsImageView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, Gravity.CENTER_VERTICAL, -2, 0, 0, 0));
+            parentView.addView(contentView, LayoutHelper.createLinear(0, LayoutHelper.MATCH_PARENT, 1.0f, Gravity.CENTER_VERTICAL, 7, 0, 7, 0));
         }
         addView(parentView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT));
         parentView.setClipChildren(false);
