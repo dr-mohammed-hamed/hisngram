@@ -4920,7 +4920,11 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     }
                     closePhoto(true, false);
                 } else if (id == gallery_menu_save) {
-                    if (org.telegram.messenger.puregram.PuregramBridge.isMessageFromBlockedSource(currentMessageObject)) {
+                    org.telegram.messenger.MessageObject msgToCheck = currentMessageObject;
+                    if (msgToCheck == null && pageBlocksAdapter != null && pageBlocksAdapter.getParentObject() instanceof org.telegram.messenger.MessageObject) {
+                        msgToCheck = (org.telegram.messenger.MessageObject) pageBlocksAdapter.getParentObject();
+                    }
+                    if (org.telegram.messenger.puregram.PuregramBridge.isMessageFromBlockedSource(msgToCheck)) {
                         return;
                     }
                     if (pageBlocksAdapter != null && !allowShare) {
@@ -19498,7 +19502,7 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
         final Object parent = adapter.getParentObject();
         if (parent instanceof MessageObject && ((MessageObject) parent).messageOwner != null) {
             final MessageObject messageObject = (MessageObject) parent;
-            return MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) || messageObject.messageOwner.noforwards || messageObject.hasRevealedExtendedMedia();
+            return MessagesController.getInstance(currentAccount).isPeerNoForwards(messageObject.getDialogId()) || messageObject.messageOwner.noforwards || messageObject.hasRevealedExtendedMedia() || org.telegram.messenger.puregram.PuregramBridge.isMessageFromBlockedSource(messageObject);
         }
         return false;
     }
