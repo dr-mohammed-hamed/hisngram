@@ -406,6 +406,10 @@ public final class AudioRecordingSession {
     public static final String MIME_TYPE = "audio/ogg";
     public static final int SAMPLE_RATE = AudioCapture.SAMPLE_RATE;
 
+    public static boolean isSupported() {
+        return AudioRecorderNative.isSupported();
+    }
+
     private static final long DEFAULT_MINIMUM_DURATION_MS = 700L;
     private static final long PREVIEW_PROGRESS_INTERVAL_MS = 32L;
     private static final AtomicLong NEXT_FILE_ID = new AtomicLong(1L);

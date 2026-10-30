@@ -52,6 +52,10 @@ final class AudioRecorderV2Controller {
     private boolean finishRequested;
     private boolean released;
 
+    static boolean isSupported() {
+        return AudioRecordingSession.isSupported();
+    }
+
     AudioRecorderV2Controller(
             @NonNull Context context,
             @NonNull File outputDirectory,

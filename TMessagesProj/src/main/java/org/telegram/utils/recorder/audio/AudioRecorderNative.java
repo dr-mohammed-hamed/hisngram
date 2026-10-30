@@ -10,8 +10,30 @@ import java.util.concurrent.atomic.AtomicBoolean;
 /** Owns one native Ogg/Opus encoder context. */
 final class AudioRecorderNative {
 
+    private static volatile Boolean nativeSupported = null;
+
     private long nativeHandle;
     private final AtomicBoolean released = new AtomicBoolean(false);
+
+    static boolean isSupported() {
+        Boolean supported = nativeSupported;
+        if (supported != null) {
+            return supported;
+        }
+        synchronized (AudioRecorderNative.class) {
+            if (nativeSupported == null) {
+                try {
+                    nGetWaveform("");
+                    nativeSupported = true;
+                } catch (UnsatisfiedLinkError e) {
+                    nativeSupported = false;
+                } catch (Throwable t) {
+                    nativeSupported = false;
+                }
+            }
+            return Boolean.TRUE.equals(nativeSupported);
+        }
+    }
 
     private AudioRecorderNative(long nativeHandle) {
         this.nativeHandle = nativeHandle;
