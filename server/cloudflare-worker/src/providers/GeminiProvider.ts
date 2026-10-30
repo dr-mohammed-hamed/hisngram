@@ -55,7 +55,8 @@ export class GeminiProvider implements ILLMProvider {
         "x-goog-api-key": apiKey,
         "Content-Type": "application/json; charset=utf-8"
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(10000)
     });
 
     if (!response.ok) {

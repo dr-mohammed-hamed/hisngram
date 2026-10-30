@@ -74,7 +74,8 @@ export class NvidiaNimProvider implements ILLMProvider {
         "Content-Type": "application/json; charset=utf-8",
         "User-Agent": "PuregramGuard/2.0"
       },
-      body: JSON.stringify(requestBody)
+      body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(8000)
     });
 
     if (!response.ok) {
@@ -90,7 +91,8 @@ export class NvidiaNimProvider implements ILLMProvider {
             "Content-Type": "application/json; charset=utf-8",
             "User-Agent": "PuregramGuard/2.0"
           },
-          body: JSON.stringify(requestBody)
+          body: JSON.stringify(requestBody),
+          signal: AbortSignal.timeout(8000)
         });
 
         if (!response.ok) {
