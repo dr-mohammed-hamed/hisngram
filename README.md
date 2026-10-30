@@ -1,46 +1,219 @@
-## Telegram messenger for Android
+# Puregram Android (بيورجرام)
 
-[Telegram](https://telegram.org) is a messaging app with a focus on speed and security. It’s superfast, simple and free.
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+[![Telegram Base Version](https://img.shields.io/badge/Telegram%20Base-12.10.5%20(7105)-blue.svg?logo=telegram)](https://github.com/DrKLO/Telegram)
+[![Target SDK](https://img.shields.io/badge/Target%20SDK-Android%2036-green.svg?logo=android)](https://developer.android.com)
+[![Min SDK](https://img.shields.io/badge/Min%20SDK-Android%2021-orange.svg)](https://developer.android.com)
+[![Architecture](https://img.shields.io/badge/ABI-arm64--v8a-purple.svg)](https://developer.android.com/ndk)
+[![License: GPL-2.0](https://img.shields.io/badge/License-GPL%202.0-yellow.svg)](LICENSE)
+[![Cloud Engine](https://img.shields.io/badge/Cloud%20Engine-Cloudflare%20Workers%20%2B%20D1-orange.svg?logo=cloudflare)](server/cloudflare-worker/)
 
-## Creating your Telegram Application
+> **Puregram** is a hardened, family-safe Android client for Telegram built with zero-tolerance moral safety policies, real-time AI content classification, zero-byte media download interception, and active session sentinel controls.
 
-We welcome all developers to use our API and source code to create applications on our platform.
-There are several things we require from **all developers** for the moment.
+---
 
-1. [**Obtain your own api_id**](https://core.telegram.org/api/obtaining_api_id) for your application.
-2. Please **do not** use the name Telegram for your app — or make sure your users understand that it is unofficial.
-3. Kindly **do not** use our standard logo (white paper plane in a blue circle) as your app's logo.
-3. Please study our [**security guidelines**](https://core.telegram.org/mtproto/security_guidelines) and take good care of your users' data and privacy.
-4. Please remember to publish **your** code too in order to comply with the licences.
+## 1. Project Overview & Foundational Philosophy
 
-### API, Protocol documentation
+Telegram is an open, high-performance messaging infrastructure. However, its unmoderated public index exposes families, children, and youth to explicit adult content (NSFW/18+), scam networks, gambling bots, uncurated global searches, and intrusive tracking.
 
-Telegram API manuals: https://core.telegram.org/api
+**Puregram** re-engineers the upstream Telegram Android client (`DrKLO/Telegram`) from the ground up to establish a safe, pure, and distraction-free messaging environment. It is not a cosmetic client mod; it is an architectural fork that enforces five fundamental safety contracts:
 
-MTproto protocol manuals: https://core.telegram.org/mtproto
+```
+                                    PUREGRAM SAFETY PIPELINE
+                                    
+  [ User Action ] ──► [ ChannelAccessGate (Fail-Closed) ] ──► [ TelegramNativeGuard (Scam/Adult/Fake) ]
+                                    │                                          │
+                                    ├── Verdict: ALLOWED                       ▼ Violation Detected
+                                    │         │                         [ Immediate Auto-Ban ]
+                                    │         ▼                                │
+                                    │   [ Chat Opens ]                         ▼
+                                    │                          [ Zero-Byte Download Shield Active ]
+                                    │                                          │
+                                    └── Verdict: UNKNOWN / REVIEW              ▼
+                                              │               [ Forward Sanitized & Media Wiped ]
+                                              ▼
+                                 [ Manual AI Scan (5-LLM Cascade) ] ──► [ Cloudflare D1 Sync ]
+```
 
-### Compilation Guide
+1. **Synchronous Fail-Closed Pre-Open Gating**: Channels, megagroups, basic groups, and bots are blocked from rendering by default until evaluated and explicitly marked `ALLOWED`. Unknown entities require deliberate, manual AI verification before access is granted.
+2. **Zero-Byte Download Contract**: If an entity is unverified, under review, or blocked, media downloads are halted before network sockets emit or receive file chunks (`FileLoader.loadFileInternal` returns `null`).
+3. **Universal Forward Sanitization**: Forwarded messages from prohibited sources are scrubbed in real-time across all chat dialogs (including private 1-to-1 chats), stripping media and replacing text with moral alerts.
+4. **Active Session Sentinel & Anti-Circumvention**: A background watchdog monitors account sessions in real-time, instantly revoking unauthorized Web sessions, blocking external web QR logins, and redacting Web OTP codes sent by Telegram (`777000`).
+5. **Radical De-Cluttering & Performance**: Stories, sponsored promotional ads, inline bot triggers, mini-app WebViews, and in-app browser exploits are stripped or disabled at the controller and MTProto network layers.
 
-**Note**: In order to support [reproducible builds](https://core.telegram.org/reproducible-builds), this repo contains dummy release.keystore,  google-services.json and filled variables inside BuildVars.java. Before publishing your own APKs please make sure to replace all these files with your own.
+---
 
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
+## 2. Competitive Matrix
 
-1. Clone the Telegram source code with its submodules:
-   ```bash
-   git clone --recursive --shallow-submodules https://github.com/DrKLO/Telegram.git Telegram
-   ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
-   ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
-   ```
-2. Copy your release.keystore into TMessagesProj/config
-3. Fill out RELEASE_KEY_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_STORE_PASSWORD in gradle.properties to access your  release.keystore
-4.  Go to https://console.firebase.google.com/, create two android apps with application IDs org.telegram.messenger and org.telegram.messenger.beta, turn on firebase messaging and download google-services.json, which should be copied to the same folder as TMessagesProj.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in TMessagesProj/src/main/java/org/telegram/messenger/BuildVars.java – there’s a link for each of the variables showing where and which data to obtain.
-7. You are ready to compile Telegram.
+| Feature / Capability | Official Telegram | Nekogram / Plus / Forkgram | AyuGram | Puregram Android |
+| :--- | :---: | :---: | :---: | :---: |
+| **Fail-Closed Content Gate** | ❌ None (Open) | ❌ None | ❌ None | ✅ **Yes (O(1) Pre-Open Check)** |
+| **Zero-Byte Media Interception** | ❌ Buffers preview | ❌ Buffers preview | ❌ Buffers preview | ✅ **Yes (`FileLoader` Hard-Stop)** |
+| **Multi-Provider AI Inspection** | ❌ None | ❌ None | ❌ None | ✅ **5-Provider Cascade + D1** |
+| **Native NSFW/Scam Fast-Path** | ❌ Client renders | ❌ Client renders | ❌ Bypasses flags | ✅ **Instant Auto-Ban & Cloud Sync** |
+| **Forward Sanitization** | ❌ Raw forward | ❌ Raw forward | ❌ Raw forward | ✅ **Dynamic Text & Media Scrub** |
+| **Session Sentinel (Anti-Web)** | ❌ Allows all | ❌ Allows all | ❌ Allows all | ✅ **Instant Web Session Eviction** |
+| **Web OTP Code Redaction** | ❌ Cleartext | ❌ Cleartext | ❌ Cleartext | ✅ **Regex Redaction for Web OTP** |
+| **Stories Elimination** | ⚠️ Toggle/Mute only | ⚠️ UI-only hide | ⚠️ UI-only hide | ✅ **Total Core & Network Bypass** |
+| **Global Search Lockdown** | ❌ Global results | ❌ Global results | ❌ Global results | ✅ **Local Storage Search Only** |
+| **Inline Bots & Mini-Apps** | ❌ Enabled | ❌ Enabled | ❌ Enabled | ✅ **Disabled at MTProto Choke** |
+| **Sponsored Ads Elimination** | ❌ Requires Premium | ⚠️ UI-only hide | ⚠️ UI-only hide | ✅ **Network-Level Request Drop** |
+| **Desktop Companion Sync** | ❌ None | ❌ None | ❌ None | ✅ **PureGram Desktop (Unigram) Whitelist** |
+| **Native RTL & Arabic Typography** | ⚠️ Generic | ⚠️ Generic | ⚠️ Generic | ✅ **Deep Arabic / Islamic Theme Parity** |
 
-### Localization
+---
 
-We moved all translations to https://translations.telegram.org/en/android/. Please use it.
+## 3. Key Features & Implementation Details
+
+### 🛡️ AI Content Inspection Engine (5-Provider Cascade)
+Puregram integrates a serverless AI inspection gateway deployed on Cloudflare Workers and backed by Cloudflare D1 persistent storage:
+- **Cascade Priority**: Automatically fails over across **Groq Cloud** (`qwen/qwen3.8-27b`), **Cerebras Cloud** (`qwen-3.8-27b`), **Google Gemini** (`gemma-4-26b-a4b-it`), **OpenRouter**, and **NVIDIA NIM** (`minimaxai/minimax-m3.1-flash`), with fallback to custom OpenAI-compatible endpoints.
+- **Fail-Closed Anti-Poisoning Floor**: Clean verdicts require a minimum confidence score of `50%` and an explicit reason. Any ambiguous verdict is quarantined to `REVIEW` status.
+- **Permanent Verdict Caching**: Stored verdicts remain valid in memory and persistent storage, triggering re-scans only upon manual user request.
+
+### ⚡ Native Telegram Guard & Keyword Heuristics
+- **Native Restriction Inspector**: Inspects `TLRPC.Chat.restriction_reason` and detects native platform tags (`sensitive`, `porn`, `nsfw`, `adult`, `fake`, `scam`), excluding non-adult flags (such as copyright or local statutes).
+- **Curated Word-Boundary Matcher**: Scans titles and usernames for unambiguous Arabic and Latin explicit terms, routing matches into the fail-closed `REVIEW` tier without triggering false positives on common words.
+
+### 🔒 Session Sentinel & Anti-Circumvention
+To prevent children or family members from bypassing Puregram's guardrails via uncensored browsers or desktop clients:
+- **Telegram Web Interception**: Detects login attempts to `web.telegram.org` and immediately terminates the session via `TL_account.resetAuthorization`.
+- **OTP Code Shielding**: Automatically redacts login verification codes delivered by service notifications (`777000`) if the destination is identified as a web browser.
+- **QR Authorization Filter**: Intercepts QR auth scans in `LaunchActivity`, rejecting unapproved web clients and permitting only certified clients such as PureGram Desktop (Unigram API ID: `20448456`).
+- **Resilience Engine**: Built-in 15-minute background throttling, 1.5-second debouncing, and a 24-hour circuit-breaker cooldown protecting against Telegram's `FRESH_RESET_AUTHORISATION_FORBIDDEN` error.
+
+### 🚫 Complete Elimination of Distractions & Risk Vectors
+- **Stories Fully Disabled**: Zero CPU cycles, storage operations, or network requests spent on stories. Completely eliminated across `MessagesController`, `NotificationsController`, `StoriesStorage`, and `SharedMediaLayout`.
+- **Global Search Blocked**: Blocks `TL_messages_searchGlobal`, `TL_contacts_search`, and `TL_channels_searchPosts`. Search is strictly limited to local messages, contacts, and participants.
+- **Inline Bots & Mini-Apps Gated**: Inline queries (`@bot ...`) and bot store views (`TL_bots.getPopularAppBots`) are short-circuited at the network layer (`ConnectionsManager`).
+- **In-App Browser & YouTube Gated**: Enforces navigation via hardened external browsers; in-app WebViews and embedded YouTube web players are disabled.
+- **Media Cache Purge**: Blocking a channel immediately triggers an asynchronous transaction on `storageQueue` to wipe all associated rows in SQLite (`media_v4`, `media_topics`, `media_counts_v2`).
+
+---
+
+## 4. Architecture & Key Modifications
+
+Puregram isolates its custom logic inside `org.telegram.messenger.puregram` while surgically placing hook points within core upstream Telegram classes:
+
+```
+TMessagesProj/src/main/java/org/telegram/
+├── messenger/
+│   ├── puregram/                           <-- Puregram Core Logic
+│   │   ├── PuregramBridge.java             # Unified façade for all core hooks
+│   │   ├── config/                         # PuregramConfig & PuregramConstants
+│   │   ├── guard/
+│   │   │   ├── ChannelAccessGate.java      # Pre-open fail-closed gate (O(1) RAM evaluation)
+│   │   │   ├── ContentGuardManager.java    # Verdict cache, disk persistence & sync engine
+│   │   │   ├── PuregramSessionSentinel.java# Real-time web session watcher & circuit breaker
+│   │   │   ├── PuregramSessionWhitelist.java# Permitted client ecosystem definitions
+│   │   │   ├── PuregramSearchGate.java     # Choke-point for global search & inline bot RPCs
+│   │   │   └── TelegramNativeGuardHelper.java# Telegram native violation & keyword inspector
+│   │   ├── ai/                             # Sampling fetchers & LLM provider drivers
+│   │   ├── cloud/                          # Cloudflare D1, Supabase, and Firebase sync
+│   │   ├── community/                      # Official channel auto-pinning lifecycle
+│   │   └── ui/
+│   │       ├── PuregramGateView.java       # Fullscreen fail-closed lock overlay
+│   │       ├── PuregramScanUIHelper.java   # Scanning progress & alert dialogues
+│   │       └── PuregramSettingsActivity.java# Settings screen for AI and cloud configurations
+│   ├── MessagesController.java             # Hooked: pre-open gate, bot unblock block, stories bypass
+│   ├── FileLoader.java                     # Hooked: zero-byte media download block
+│   ├── DownloadController.java             # Hooked: media download eligibility check
+│   ├── SendMessagesHelper.java             # Hooked: outgoing forward sanitization & error alerts
+│   ├── MediaDataController.java            # Hooked: media load gating & SQLite cache purging
+│   ├── browser/Browser.java                # Hooked: web.telegram.org URL blocks
+│   └── video/VideoAds.java                 # Hooked: sponsored advertisement drops
+├── tgnet/
+│   └── ConnectionsManager.java             # Hooked: MTProto request-level blocking for global search
+└── ui/
+    ├── ChatActivity.java                   # Hooked: in-fragment gate overlay & live ejection
+    ├── TopicsFragment.java                 # Hooked: forum topic defensive gate overlay
+    ├── DialogsActivity.java                # Hooked: drawer shortcuts for settings and community
+    ├── SettingsActivity.java               # Hooked: Puregram settings entry
+    └── Components/SearchViewPager.java     # Hooked: bot tab suppression & search layout cleanup
+```
+
+---
+
+## 5. Building from Source
+
+### Prerequisites
+
+| Tool | Version Requirement |
+| :--- | :--- |
+| **Operating System** | Linux, macOS, or Windows |
+| **Android Studio** | Ladybug (2024.2.1+) or newer |
+| **Java Development Kit** | OpenJDK 17 or OpenJDK 21 |
+| **Android SDK** | Android 15 (API 36), Build Tools `36.0.0` |
+| **Android NDK** | `27.0.12077973` |
+| **Gradle** | `8.13` (managed via `./gradlew`) |
+
+### Step 1: Clone Repository
+```bash
+git clone --recursive https://github.com/dr-mohammed-hamed/puregram.git
+cd puregram
+```
+
+### Step 2: Configure Environment (`local.properties`)
+Create a `local.properties` file in the project root to configure your Telegram API credentials and signing configuration without modifying version-controlled files:
+
+```properties
+sdk.dir=/path/to/android-sdk
+ndk.dir=/path/to/android-sdk/ndk/27.0.12077973
+
+# Telegram API Credentials (Obtain from https://my.telegram.org)
+APP_ID=YOUR_APP_ID
+APP_HASH=YOUR_APP_HASH
+
+# Puregram Cloud Shared Secret (Optional for custom Cloudflare Worker guard)
+PUREGRAM_SHARED_SECRET=your_secret_token
+
+# Keystore configuration (Optional for custom signed release)
+RELEASE_STORE_FILE=../TMessagesProj/config/release.keystore
+RELEASE_STORE_PASSWORD=android
+RELEASE_KEY_ALIAS=androidkey
+RELEASE_KEY_PASSWORD=android
+```
+
+### Step 3: Fast Builds with Prebuilt Native Libraries
+Puregram is configured with `puregram.usePrebuiltSo=true` in `gradle.properties`. This avoids rebuilding multi-million line C++ NDK sources (`tmessages.49`) during standard development, dramatically accelerating build times:
+
+```bash
+# Build arm64-v8a debug APK
+./gradlew assembleAfatDebug
+
+# Build release APK
+./gradlew assembleAfatRelease
+```
+
+Compiled APK artifacts will be generated in:
+`TMessagesProj_App/build/outputs/apk/afat/`
+
+---
+
+## 6. Server Infrastructure
+
+The companion Cloudflare Worker API powering centralized channel verdicts and AI provider failover is located in [`server/cloudflare-worker/`](server/cloudflare-worker/):
+
+```bash
+cd server/cloudflare-worker
+npm install
+
+# Deploy to Cloudflare Workers with D1 bindings
+npx wrangler d1 execute puregram-guard-db --file=schema.sql
+npx wrangler deploy
+```
+
+---
+
+## 7. Credits & Upstream Attribution
+
+Puregram is a downstream fork of the official open-source [Telegram for Android](https://github.com/DrKLO/Telegram) client:
+- Upstream Base: Telegram for Android `12.10.5 (7105)`
+- Original Author: [Telegram FZ-LLC / DrKLO](https://github.com/DrKLO)
+- Puregram Lead Architect: [Dr. Mohammed Hamed](https://github.com/dr-mohammed-hamed)
+- Desktop Architecture Inspiration: [Unigram](https://github.com/UnigramDev/Unigram)
+
+### Licensing & Compliance
+This project is licensed under the **GNU General Public License v2.0 (GPL-2.0)**.
+- In compliance with the GPL-2.0 license and Telegram API Terms of Service, the full source code for Puregram's modifications is publicly available.
+- Puregram is an unofficial application and is neither affiliated with nor endorsed by Telegram FZ-LLC.
+- All trademarks and brand names belong to their respective owners.
