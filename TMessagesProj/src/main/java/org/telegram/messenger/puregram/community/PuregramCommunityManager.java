@@ -22,7 +22,7 @@ import java.util.ArrayList;
  * Handles the lifecycle, resolution, unread tracking, and safe default pinning
  * of the official @puregram_community channel across accounts.
  */
-public final class PuregramCommunityManager {
+public final class PuregramCommunityManager implements NotificationCenter.NotificationCenterDelegate {
 
     private static final String TAG = "PuregramCommunity";
     private static volatile PuregramCommunityManager[] Instance = new PuregramCommunityManager[UserConfig.MAX_ACCOUNT_COUNT];
@@ -62,10 +62,27 @@ public final class PuregramCommunityManager {
         if (cachedChannelId != 0) {
             this.communityDialogId = -cachedChannelId;
         }
+        AndroidUtilities.runOnUIThread(() -> {
+            NotificationCenter.getInstance(currentAccount).addObserver(this, NotificationCenter.didUpdateConnectionState);
+        });
+    }
+
+    @Override
+    public void didReceivedNotification(int id, int account, Object... args) {
+        if (id == NotificationCenter.didUpdateConnectionState) {
+            int state = ConnectionsManager.getInstance(currentAccount).getConnectionState();
+            if (state == ConnectionsManager.ConnectionStateConnected) {
+                if (!PuregramConfig.getInstance().isCommunityUnpinned(currentAccount)) {
+                    if (communityDialog == null || (System.currentTimeMillis() - lastFetchTime > 1000 * 60 * 60)) {
+                        init();
+                    }
+                }
+            }
+        }
     }
 
     /**
-     * Initializes community channel check during MessagesController startup.
+     * Initializes community channel check during MessagesController startup or reconnection.
      */
     public void init() {
         if (PuregramConfig.getInstance().isCommunityUnpinned(currentAccount)) {
@@ -73,8 +90,8 @@ public final class PuregramCommunityManager {
         }
 
         long now = System.currentTimeMillis();
-        if (now - lastFetchTime < 1000 * 60 * 60 && communityDialogId != 0) {
-            // Checked within the last hour
+        if (now - lastFetchTime < 1000 * 60 * 60 && communityDialogId != 0 && communityDialog != null) {
+            // Checked within the last hour and dialog object is active
             return;
         }
 
@@ -110,6 +127,7 @@ public final class PuregramCommunityManager {
                     lastFetchTime = System.currentTimeMillis();
                     communityDialog = existingDialog;
                     communityDialog.pinned = true;
+                    communityDialog.pinnedNum = 0;
                     applyUnreadCount(communityDialog);
                     mc.sortDialogs(null);
                     NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload, true);
@@ -171,6 +189,7 @@ public final class PuregramCommunityManager {
                         d.id = did;
                         d.folder_id = 0;
                         d.pinned = true;
+                        d.pinnedNum = 0;
 
                         communityDialog = d;
                         applyUnreadCount(communityDialog);
@@ -227,13 +246,15 @@ public final class PuregramCommunityManager {
     }
 
     /**
-     * Injects the community channel into allDialogs and dialogsByFolder during MessagesController.sortDialogs.
+     * Injects the community channel into allDialogs, dialogsByFolder, dialogsChannelsOnly,
+     * and active folder filters during MessagesController.sortDialogs.
      */
     public void onSortDialogs(ArrayList<TLRPC.Dialog> allDialogs, SparseArray<ArrayList<TLRPC.Dialog>> dialogsByFolder, long promoDialogId) {
         if (PuregramConfig.getInstance().isCommunityUnpinned(currentAccount)) {
             if (communityDialogId != 0 && allDialogs != null) {
                 TLRPC.Chat c = MessagesController.getInstance(currentAccount).getChat(-communityDialogId);
                 if (c == null || c.left) {
+                    MessagesController mc = MessagesController.getInstance(currentAccount);
                     for (int i = 0; i < allDialogs.size(); i++) {
                         if (allDialogs.get(i).id == communityDialogId) {
                             allDialogs.remove(i);
@@ -246,6 +267,29 @@ public final class PuregramCommunityManager {
                             if (f.get(i).id == communityDialogId) {
                                 f.remove(i);
                                 break;
+                            }
+                        }
+                    }
+                    if (mc != null) {
+                        if (mc.dialogsChannelsOnly != null) {
+                            for (int i = 0; i < mc.dialogsChannelsOnly.size(); i++) {
+                                if (mc.dialogsChannelsOnly.get(i).id == communityDialogId) {
+                                    mc.dialogsChannelsOnly.remove(i);
+                                    break;
+                                }
+                            }
+                        }
+                        if (mc.selectedDialogFilter != null) {
+                            for (int b = 0; b < mc.selectedDialogFilter.length; b++) {
+                                MessagesController.DialogFilter filter = mc.selectedDialogFilter[b];
+                                if (filter != null && filter.dialogs != null) {
+                                    for (int i = 0; i < filter.dialogs.size(); i++) {
+                                        if (filter.dialogs.get(i).id == communityDialogId) {
+                                            filter.dialogs.remove(i);
+                                            break;
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -262,51 +306,80 @@ public final class PuregramCommunityManager {
             return;
         }
 
-        TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-communityDialog.id);
-        boolean isMember = (chat != null && !chat.left);
+        communityDialog.pinned = true;
 
-        if (!isMember) {
-            // Non-member: Ensure it is positioned right at the top (under promoDialog if exists)
-            for (int i = 0; i < allDialogs.size(); i++) {
-                if (allDialogs.get(i).id == communityDialog.id) {
-                    allDialogs.remove(i);
-                    break;
+        // Standard Pinning: Ensure positioned right at the top (under folder or promoDialog if exists)
+        for (int i = 0; i < allDialogs.size(); i++) {
+            if (allDialogs.get(i).id == communityDialog.id) {
+                allDialogs.remove(i);
+                break;
+            }
+        }
+
+        int insertIdx = 0;
+        if (!allDialogs.isEmpty() && allDialogs.get(0) instanceof TLRPC.TL_dialogFolder) {
+            insertIdx++;
+        }
+        if (insertIdx < allDialogs.size() && promoDialogId != 0 && allDialogs.get(insertIdx).id == promoDialogId) {
+            insertIdx++;
+        }
+        if (insertIdx <= allDialogs.size()) {
+            allDialogs.add(insertIdx, communityDialog);
+        } else {
+            allDialogs.add(communityDialog);
+        }
+
+        if (dialogsByFolder != null) {
+            ArrayList<TLRPC.Dialog> folderDialogs = dialogsByFolder.get(0);
+            if (folderDialogs != null) {
+                for (int i = 0; i < folderDialogs.size(); i++) {
+                    if (folderDialogs.get(i).id == communityDialog.id) {
+                        folderDialogs.remove(i);
+                        break;
+                    }
+                }
+                int folderInsertIdx = 0;
+                if (!folderDialogs.isEmpty() && folderDialogs.get(0) instanceof TLRPC.TL_dialogFolder) {
+                    folderInsertIdx++;
+                }
+                if (folderInsertIdx < folderDialogs.size() && promoDialogId != 0 && folderDialogs.get(folderInsertIdx).id == promoDialogId) {
+                    folderInsertIdx++;
+                }
+                if (folderInsertIdx <= folderDialogs.size()) {
+                    folderDialogs.add(folderInsertIdx, communityDialog);
+                } else {
+                    folderDialogs.add(communityDialog);
                 }
             }
+        }
 
-            int insertIdx = 0;
-            if (!allDialogs.isEmpty() && allDialogs.get(0) instanceof TLRPC.TL_dialogFolder) {
-                insertIdx++;
-            }
-            if (insertIdx < allDialogs.size() && promoDialogId != 0 && allDialogs.get(insertIdx).id == promoDialogId) {
-                insertIdx++;
-            }
-            if (insertIdx <= allDialogs.size()) {
-                allDialogs.add(insertIdx, communityDialog);
-            } else {
-                allDialogs.add(communityDialog);
+        // Also inject into dialogsChannelsOnly
+        MessagesController mc = MessagesController.getInstance(currentAccount);
+        if (mc != null) {
+            if (mc.dialogsChannelsOnly != null) {
+                for (int i = 0; i < mc.dialogsChannelsOnly.size(); i++) {
+                    TLRPC.Dialog d = mc.dialogsChannelsOnly.get(i);
+                    if (d != null && d.id == communityDialog.id) {
+                        mc.dialogsChannelsOnly.remove(i);
+                        break;
+                    }
+                }
+                mc.dialogsChannelsOnly.add(0, communityDialog);
             }
 
-            if (dialogsByFolder != null) {
-                ArrayList<TLRPC.Dialog> folderDialogs = dialogsByFolder.get(0);
-                if (folderDialogs != null) {
-                    for (int i = 0; i < folderDialogs.size(); i++) {
-                        if (folderDialogs.get(i).id == communityDialog.id) {
-                            folderDialogs.remove(i);
-                            break;
+            // Also inject into active folder filters that include channels
+            if (mc.selectedDialogFilter != null) {
+                for (int b = 0; b < mc.selectedDialogFilter.length; b++) {
+                    MessagesController.DialogFilter filter = mc.selectedDialogFilter[b];
+                    if (filter != null && filter.dialogs != null && filter.includesDialog(org.telegram.messenger.AccountInstance.getInstance(currentAccount), communityDialog.id, communityDialog)) {
+                        for (int i = 0; i < filter.dialogs.size(); i++) {
+                            TLRPC.Dialog d = filter.dialogs.get(i);
+                            if (d != null && d.id == communityDialog.id) {
+                                filter.dialogs.remove(i);
+                                break;
+                            }
                         }
-                    }
-                    int folderInsertIdx = 0;
-                    if (!folderDialogs.isEmpty() && folderDialogs.get(0) instanceof TLRPC.TL_dialogFolder) {
-                        folderInsertIdx++;
-                    }
-                    if (folderInsertIdx < folderDialogs.size() && promoDialogId != 0 && folderDialogs.get(folderInsertIdx).id == promoDialogId) {
-                        folderInsertIdx++;
-                    }
-                    if (folderInsertIdx <= folderDialogs.size()) {
-                        folderDialogs.add(folderInsertIdx, communityDialog);
-                    } else {
-                        folderDialogs.add(communityDialog);
+                        filter.dialogs.add(0, communityDialog);
                     }
                 }
             }
@@ -320,8 +393,38 @@ public final class PuregramCommunityManager {
         return communityDialogId != 0 && did == communityDialogId;
     }
 
+    /**
+     * Checks if the dialog belongs to the Puregram Community channel and is currently active (not unpinned).
+     */
+    public boolean isCommunityDialogActive(long did) {
+        return isCommunityDialog(did) && !PuregramConfig.getInstance().isCommunityUnpinned(currentAccount);
+    }
+
     public long getCommunityDialogId() {
         return communityDialogId;
+    }
+
+    public TLRPC.Dialog getCommunityDialog() {
+        return communityDialog;
+    }
+
+    /**
+     * Re-pins the community channel if the user previously unpinned or deleted it.
+     */
+    public void rePinCommunity() {
+        PuregramConfig.getInstance().setCommunityUnpinned(currentAccount, false);
+        lastFetchTime = 0;
+        init();
+        AndroidUtilities.runOnUIThread(() -> {
+            MessagesController mc = MessagesController.getInstance(currentAccount);
+            if (mc != null) {
+                if (communityDialogId != 0 && communityDialog == null) {
+                    communityDialog = mc.dialogs_dict.get(communityDialogId);
+                }
+                mc.sortDialogs(null);
+                NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload, true);
+            }
+        });
     }
 
     /**
@@ -347,6 +450,11 @@ public final class PuregramCommunityManager {
                 mc.dialogs_read_inbox_max.remove(did);
                 MessagesStorage.getInstance(currentAccount).deleteDialog(did, 0);
                 NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogDeleted, did, 0);
+            } else {
+                if (communityDialog != null) {
+                    communityDialog.pinned = false;
+                    communityDialog.pinnedNum = 0;
+                }
             }
             mc.sortDialogs(null);
             NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogsNeedReload, true);

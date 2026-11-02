@@ -2178,7 +2178,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 if (DialogObject.isChannel(d)) {
                     TLRPC.Chat chat = chatsDict.get(-d.id);
                     if (chat != null) {
-                        if (chat.left && (promoDialogId == 0 || promoDialogId != d.id)) {
+                        if (chat.left && (promoDialogId == 0 || promoDialogId != d.id) && !org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialogActive(d.id)) {
                             continue;
                         }
                     }
@@ -13038,6 +13038,9 @@ public class MessagesController extends BaseController implements NotificationCe
                 for (int a = 0; a < allDialogs.size(); a++) {
                     TLRPC.Dialog oldDialog = allDialogs.get(a);
                     if (!DialogObject.isEncryptedDialog(oldDialog.id)) {
+                        if (org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialogActive(oldDialog.id)) {
+                            continue;
+                        }
                         dialogs_dict.remove(oldDialog.id);
                         ArrayList<MessageObject> messages = dialogMessage.get(oldDialog.id);
                         dialogMessage.remove(oldDialog.id);
@@ -13511,7 +13514,7 @@ public class MessagesController extends BaseController implements NotificationCe
                         if (!chat.megagroup) {
                             allowCheck = false;
                         }
-                        if (ChatObject.isNotInChat(chat) && (promoDialogId == 0 || promoDialogId != d.id)) {
+                        if (ChatObject.isNotInChat(chat) && (promoDialogId == 0 || promoDialogId != d.id) && !org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialogActive(d.id)) {
                             continue;
                         }
                     }
@@ -17320,7 +17323,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     continue;
                 }
                 if (!d.pinned) {
-                    if (d.id != promoDialogId) {
+                    if (d.id != promoDialogId && !org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).isCommunityDialog(d.id)) {
                         break;
                     }
                     continue;

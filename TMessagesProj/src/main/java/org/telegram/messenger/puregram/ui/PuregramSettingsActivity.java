@@ -51,6 +51,7 @@ public class PuregramSettingsActivity extends BaseFragment {
 
     private int communityHeaderRow;
     private int communityChannelRow;
+    private int communityRepinRow;
     private int communityShadowRow;
 
     private int cloudHeaderRow;
@@ -110,6 +111,7 @@ public class PuregramSettingsActivity extends BaseFragment {
 
         communityHeaderRow = rowCount++;
         communityChannelRow = rowCount++;
+        communityRepinRow = rowCount++;
         communityShadowRow = rowCount++;
 
         cloudHeaderRow = -1;
@@ -158,6 +160,20 @@ public class PuregramSettingsActivity extends BaseFragment {
                     PuregramSettingsActivity.this,
                     1
                 );
+            } else if (position == communityRepinRow) {
+                if (PuregramConfig.getInstance().isCommunityUnpinned(currentAccount)) {
+                    org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).rePinCommunity();
+                    if (listAdapter != null) {
+                        listAdapter.notifyDataSetChanged();
+                    }
+                    if (getParentActivity() != null) {
+                        Toast.makeText(getParentActivity(), "تمت إعادة تثبيت قناة المجتمع في رأس المحادثات بنجاح 📌", Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    if (getParentActivity() != null) {
+                        Toast.makeText(getParentActivity(), "قناة المجتمع مثبتة بالفعل في القمة ✅", Toast.LENGTH_SHORT).show();
+                    }
+                }
             } else if (position == cloudProviderRow) {
                 showCloudProviderDialog();
             } else if (position == saveRow) {
@@ -374,7 +390,7 @@ public class PuregramSettingsActivity extends BaseFragment {
         @Override
         public boolean isEnabled(RecyclerView.ViewHolder holder) {
             int pos = holder.getAdapterPosition();
-            return pos == aiProviderRow || pos == aiModelRow || pos == communityChannelRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
+            return pos == aiProviderRow || pos == aiModelRow || pos == communityChannelRow || pos == communityRepinRow || pos == cloudProviderRow || pos == saveRow || pos == syncRow;
         }
 
         @Override
@@ -435,7 +451,10 @@ public class PuregramSettingsActivity extends BaseFragment {
                         }
                         cell.setTextAndValue("نموذج فحص القنوات", modelDisplay, false);
                     } else if (position == communityChannelRow) {
-                        cell.setTextAndValue("قناة Puregram الرسمية", "@" + PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME, false);
+                        cell.setTextAndValue("قناة Puregram الرسمية", "@" + PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME, true);
+                    } else if (position == communityRepinRow) {
+                        boolean isUnpinned = PuregramConfig.getInstance().isCommunityUnpinned(currentAccount);
+                        cell.setTextAndValue("تثبيت القناة في الواجهة", isUnpinned ? "غير مثبتة (اضغط للتثبيت)" : "مثبتة في القمة دائماً ✅", false);
                     } else if (position == cloudProviderRow) {
                         cell.setTextAndValue("مزود الخدمة السحابية", PuregramConfig.getInstance().getCloudProvider(), true);
                     } else if (position == saveRow) {
