@@ -6,7 +6,6 @@ import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
-import java.util.regex.Pattern;
 
 /**
  * Helper for fast-path Telegram Native violation detection and automated enforcement.
@@ -144,63 +143,6 @@ public final class TelegramNativeGuardHelper {
         CloudChannelSaver.saveToCloud(chat, banResult, null);
     }
 
-    // Curated unambiguous tokens only — "sex"/"adult" are deliberately excluded
-    // (Sussex / sex-education / adult-education false positives). Latin tokens are
-    // word-boundary matched so substring hits like "xxxxl" never fire.
-    private static final Pattern LATIN_EXPLICIT_PATTERN =
-            Pattern.compile("\\b(porn|porno|pornhub|xxx|nsfw|hentai)\\b");
-    private static final String[] ARABIC_EXPLICIT_TOKENS = {"اباحي", "إباحي", "أباحي", "سكس"};
-
-    // Dedicated bot fast-path tokens (Gambling, Dating, Video platform scrapers, Adult) with word boundaries
-    private static final Pattern LATIN_BOT_SUSPICIOUS_PATTERN =
-            Pattern.compile("\\b(porn|porno|pornhub|xxx|nsfw|hentai|casino|bet|betting|roulette|chatroulette|dating|ytdl|tiktokdl|youtubedl)\\b");
-    private static final String[] ARABIC_BOT_SUSPICIOUS_TOKENS = {
-            "اباحي", "إباحي", "أباحي", "سكس",
-            "كازينو", "روليت", "مراهنات", "قمار",
-            "دردشة_عشوائية", "شات_عشوائي", "تعارف",
-            "تنزيل_يوتيوب", "تحميل_تيك_توك"
-    };
-
-    /**
-     * Heuristic on username/title only (never message content). NOT a ban signal:
-     * callers route hits to fail-closed REVIEW, where a real AI rescan can clear a
-     * heuristic false-positive.
-     */
-    public static boolean isKeywordSuspicious(TLRPC.Chat chat) {
-        if (chat == null) {
-            return false;
-        }
-        String title = chat.title != null ? chat.title.toLowerCase() : "";
-        String username = chat.username != null ? chat.username.toLowerCase() : "";
-        String combined = title + " " + username;
-        if (LATIN_EXPLICIT_PATTERN.matcher(combined).find()) {
-            return true;
-        }
-        for (String token : ARABIC_EXPLICIT_TOKENS) {
-            if (combined.contains(token)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Builds a REVIEW-tier result for a keyword hit: shouldBan + conf&lt;80 keeps the
-     * channel fail-closed while marking it rescanable rather than globally banned.
-     */
-    public static ChannelScanResult buildKeywordReviewResult(TLRPC.Chat chat) {
-        ChannelScanResult result = new ChannelScanResult();
-        result.shouldBan = true;
-        result.confidence = 60;
-        result.provider = "Puregram-Heuristic";
-        result.reason = "اسم أو معرف القناة يتضمن مصطلحات إباحية صريحة — قيد المراجعة";
-        result.details = "Keyword heuristic (curated word-boundary list) matched the channel title/username.";
-        if (chat != null && chat.username != null && !chat.username.isEmpty()) {
-            result.detectedContent.add("@" + chat.username);
-        }
-        return result;
-    }
-
     public static boolean isNativeViolation(TLRPC.User user) {
         if (user == null) {
             return false;
@@ -290,38 +232,5 @@ public final class TelegramNativeGuardHelper {
                 + ", username=" + user.username + ", scam=" + user.scam + ", fake=" + user.fake);
         ChannelScanResult banResult = buildNativeBanResult(user);
         CloudChannelSaver.saveToCloud(user, banResult, null);
-    }
-
-    public static boolean isKeywordSuspicious(TLRPC.User user) {
-        if (user == null) {
-            return false;
-        }
-        String firstName = user.first_name != null ? user.first_name.toLowerCase() : "";
-        String lastName = user.last_name != null ? user.last_name.toLowerCase() : "";
-        String username = user.username != null ? user.username.toLowerCase() : "";
-        String combined = firstName + " " + lastName + " " + username;
-        String combinedSpaces = combined.replace('_', ' ').replace('-', ' ');
-        if (LATIN_BOT_SUSPICIOUS_PATTERN.matcher(combined).find() || LATIN_BOT_SUSPICIOUS_PATTERN.matcher(combinedSpaces).find()) {
-            return true;
-        }
-        for (String token : ARABIC_BOT_SUSPICIOUS_TOKENS) {
-            if (combined.contains(token) || combinedSpaces.contains(token.replace('_', ' '))) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    public static ChannelScanResult buildKeywordReviewResult(TLRPC.User user) {
-        ChannelScanResult result = new ChannelScanResult();
-        result.shouldBan = true;
-        result.confidence = 60;
-        result.provider = "Puregram-Heuristic";
-        result.reason = "اسم أو معرف البوت يتضمن مصطلحات محظورة (إباحية / قمار / تعارف / سحب فيديو) — قيد المراجعة";
-        result.details = "Keyword heuristic (curated word-boundary list) matched the bot title/username.";
-        if (user != null && user.username != null && !user.username.isEmpty()) {
-            result.detectedContent.add("@" + user.username);
-        }
-        return result;
     }
 }

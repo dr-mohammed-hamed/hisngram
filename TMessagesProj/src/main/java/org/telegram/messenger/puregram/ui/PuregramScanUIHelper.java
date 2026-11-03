@@ -66,19 +66,6 @@ public final class PuregramScanUIHelper {
             return;
         }
 
-        // Curated keyword fast-path (first encounter only): an explicitly-named porn
-        // channel goes straight to fail-closed REVIEW without burning an AI round-trip.
-        // Gated on UNKNOWN so the "إعادة الفحص" button on a REVIEW channel reaches the
-        // real AI scan and can clear a heuristic false-positive.
-        if (ContentGuardManager.getInstance().getChannelStatus(canonicalId, targetChat.username) == ChannelStatus.UNKNOWN
-                && TelegramNativeGuardHelper.isKeywordSuspicious(targetChat)) {
-            PuregramLog.d("SCAN_START", "Explicit keyword hit on title/username: canonicalId=" + canonicalId + ", routing to REVIEW without AI scan.");
-            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(targetChat);
-            CloudChannelSaver.saveToCloud(targetChat, keywordResult, null);
-            showScanResultDialog(fragment, targetChat, keywordResult);
-            return;
-        }
-
         if (!org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(canonicalId)) {
             String remaining = org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().formatRemainingTime(canonicalId);
             AlertDialog.Builder cooldownBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
@@ -420,15 +407,6 @@ public final class PuregramScanUIHelper {
                 CloudChannelSaver.saveToCloud(bot, nativeResult, null);
             }
             showScanResultDialog(fragment, bot, nativeResult);
-            return;
-        }
-
-        if (ContentGuardManager.getInstance().getChannelStatus(botId, bot.username) == ChannelStatus.UNKNOWN
-                && TelegramNativeGuardHelper.isKeywordSuspicious(bot)) {
-            PuregramLog.d("SCAN_START", "Explicit keyword hit on bot title/username: botId=" + botId + ", routing to REVIEW without AI scan.");
-            ChannelScanResult keywordResult = TelegramNativeGuardHelper.buildKeywordReviewResult(bot);
-            CloudChannelSaver.saveToCloud(bot, keywordResult, null);
-            showScanResultDialog(fragment, bot, keywordResult);
             return;
         }
 

@@ -96,19 +96,21 @@ public final class PuregramBridge {
                 }
                 if (channelId != 0) {
                     long fwdChannelId = -1000000000000L - channelId;
-                    boolean isBlocked = isExplicitlyLocked(fwdChannelId, null);
+                    org.telegram.messenger.puregram.model.ChannelStatus status =
+                            ContentGuardManager.getInstance().getChannelStatus(fwdChannelId, null);
+
+                    if (status == org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED) {
+                        continue;
+                    }
+
+                    boolean isBlocked = (status == org.telegram.messenger.puregram.model.ChannelStatus.BLOCKED
+                            || status == org.telegram.messenger.puregram.model.ChannelStatus.REVIEW);
+
                     if (!isBlocked) {
                         TLRPC.Chat fwdChat = findChatInMessagesRes(res, channelId);
-                        if (fwdChat != null) {
-                            if (TelegramNativeGuardHelper.isNativeViolation(fwdChat)) {
-                                TelegramNativeGuardHelper.autoBanAndSyncCloud(fwdChat);
-                                isBlocked = true;
-                            } else if (TelegramNativeGuardHelper.isKeywordSuspicious(fwdChat)) {
-                                org.telegram.messenger.puregram.model.ChannelScanResult kwResult =
-                                        TelegramNativeGuardHelper.buildKeywordReviewResult(fwdChat);
-                                org.telegram.messenger.puregram.cloud.CloudChannelSaver.saveToCloud(fwdChat, kwResult, null);
-                                isBlocked = true;
-                            }
+                        if (fwdChat != null && TelegramNativeGuardHelper.isNativeViolation(fwdChat)) {
+                            TelegramNativeGuardHelper.autoBanAndSyncCloud(fwdChat);
+                            isBlocked = true;
                         }
                     }
                     if (isBlocked) {
@@ -184,13 +186,19 @@ public final class PuregramBridge {
             }
             if (channelId != 0) {
                 long canonicalFwdId = toCanonicalDialogId(channelId, true);
-                if (isExplicitlyLocked(canonicalFwdId, null)) {
+                org.telegram.messenger.puregram.model.ChannelStatus fwdStatus =
+                        ContentGuardManager.getInstance().getChannelStatus(canonicalFwdId, null);
+                if (fwdStatus == org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED) {
+                    return false;
+                }
+                if (fwdStatus == org.telegram.messenger.puregram.model.ChannelStatus.BLOCKED
+                        || fwdStatus == org.telegram.messenger.puregram.model.ChannelStatus.REVIEW) {
                     return true;
                 }
                 try {
                     int account = mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount;
                     TLRPC.Chat fwdChat = MessagesController.getInstance(account).getChat(channelId);
-                    if (fwdChat != null && (TelegramNativeGuardHelper.isNativeViolation(fwdChat) || TelegramNativeGuardHelper.isKeywordSuspicious(fwdChat))) {
+                    if (fwdChat != null && TelegramNativeGuardHelper.isNativeViolation(fwdChat)) {
                         return true;
                     }
                 } catch (Exception ignored) {}
