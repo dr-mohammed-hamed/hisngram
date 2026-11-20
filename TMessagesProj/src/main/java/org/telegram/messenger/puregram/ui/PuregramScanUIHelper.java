@@ -189,6 +189,14 @@ public final class PuregramScanUIHelper {
                         timer.cancel();
                         progressDialog.dismiss();
                     } catch (Exception ignored) {}
+                    if ("CHANNEL_PRIVATE".equals(error) || (error != null && error.contains("CHANNEL_PRIVATE"))) {
+                        AlertDialog.Builder privateBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
+                        privateBuilder.setTitle("🔒 قناة خاصة");
+                        privateBuilder.setMessage("هذه القناة خاصة ولست عضواً فيها.\nلا يمكن الوصول لمحتواها أو فحصها بالذكاء الاصطناعي دون الانضمام إليها أولاً عبر رابط دعوة (Invite Link) خاص بها.");
+                        privateBuilder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                        fragment.showDialog(privateBuilder.create());
+                        return;
+                    }
                     AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
                     errorBuilder.setTitle("خطأ في الفحص");
                     errorBuilder.setMessage(error);
@@ -239,12 +247,18 @@ public final class PuregramScanUIHelper {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
         if (result.hasError()) {
-            builder.setTitle("⚠️ فشل التحليل");
-            builder.setMessage(result.errorMessage);
-            builder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
-                startScan(fragment, chat);
-            });
-            builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+            if ("CHANNEL_PRIVATE".equals(result.errorMessage) || (result.errorMessage != null && result.errorMessage.contains("CHANNEL_PRIVATE"))) {
+                builder.setTitle("🔒 قناة خاصة");
+                builder.setMessage("هذه القناة خاصة ولست عضواً فيها.\nلا يمكن الوصول لمحتواها أو فحصها بالذكاء الاصطناعي دون الانضمام إليها أولاً عبر رابط دعوة (Invite Link) خاص بها.");
+                builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+            } else {
+                builder.setTitle("⚠️ فشل التحليل");
+                builder.setMessage(result.errorMessage);
+                builder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
+                    startScan(fragment, chat);
+                });
+                builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+            }
         } else if (result.isBanned()) {
             // UI threshold: isBanned (confidence >= 80, decided upstream in the AI
             // analyzer) stays as the UI gate; no logic change here.

@@ -48,7 +48,11 @@ public class AIChannelAnalyzer {
 
             @Override
             public void onError(String error) {
-                mainHandler.post(() -> callback.onError("فشل جلب عينات القناة: " + error));
+                if ("CHANNEL_PRIVATE".equals(error)) {
+                    mainHandler.post(() -> callback.onError("CHANNEL_PRIVATE"));
+                } else {
+                    mainHandler.post(() -> callback.onError("فشل جلب عينات القناة: " + error));
+                }
             }
         });
     }

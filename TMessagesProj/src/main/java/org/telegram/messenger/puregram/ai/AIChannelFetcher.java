@@ -72,6 +72,11 @@ public final class AIChannelFetcher {
             return;
         }
 
+        if (!ChatObject.isPublic(targetChat) && ChatObject.isNotInChat(targetChat)) {
+            callback.onError("CHANNEL_PRIVATE");
+            return;
+        }
+
         long chatId = targetChat.id;
         long accessHash = 0;
         if (targetChat instanceof TLRPC.TL_channel) {
@@ -107,7 +112,15 @@ public final class AIChannelFetcher {
             @Override
             public void run(TLObject response, TLRPC.TL_error error) {
                 if (error != null) {
-                    mainHandler.post(() -> callback.onError("خطأ في جلب الرسائل: " + error.text));
+                    if ("CHANNEL_PRIVATE".equals(error.text)) {
+                        mainHandler.post(() -> callback.onError("CHANNEL_PRIVATE"));
+                    } else if ("CHANNEL_PUBLIC_GROUP_NA".equals(error.text)) {
+                        mainHandler.post(() -> callback.onError("القناة أو المجموعة غير متاحة أو تم حذفها."));
+                    } else if ("USER_BANNED_IN_CHANNEL".equals(error.text)) {
+                        mainHandler.post(() -> callback.onError("تم حظر حسابك في هذه القناة ولا يمكن الوصول إليها."));
+                    } else {
+                        mainHandler.post(() -> callback.onError("خطأ في جلب الرسائل: " + error.text));
+                    }
                     return;
                 }
 
