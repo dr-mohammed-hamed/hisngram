@@ -2798,6 +2798,9 @@ public class ChatActivity extends BaseFragment implements
                 }
             }
             if (ChatObject.isMonoForum(currentChat)) {
+                if (!org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, currentChat)) {
+                    return false;
+                }
                 chatMode = MODE_SUGGESTIONS;
                 isSubscriberSuggestions = !ChatObject.canManageMonoForum(currentAccount, currentChat);
             }
@@ -4691,7 +4694,7 @@ public class ChatActivity extends BaseFragment implements
             }
             if (currentChat != null) {
                 headerItem.lazilyAddSubItem(open_direct, R.drawable.msg_markunread, getString(R.string.ChannelOpenDirect));
-                headerItem.setSubItemShown(open_direct, ChatObject.isChannel(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.linked_monoforum_id != 0 && ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id));
+                headerItem.setSubItemShown(open_direct, ChatObject.isChannel(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.linked_monoforum_id != 0 && ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id) && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(currentAccount, currentChat));
             }
             if (currentUser != null && chatMode != MODE_SAVED) {
                 headerItem.lazilyAddSubItem(call, R.drawable.msg_callback, LocaleController.getString(R.string.Call));
@@ -8675,7 +8678,7 @@ public class ChatActivity extends BaseFragment implements
         });
         bottomChannelButtonsLayout.setButtonOnClickListener(ChatActivityChannelButtonsLayout.BUTTON_DIRECT, v -> {
             HintsController.Hint.ChannelSuggestHint.doNotShowAgain();
-            if (currentChat != null && currentChat.linked_monoforum_id != 0) {
+            if (currentChat != null && currentChat.linked_monoforum_id != 0 && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(currentAccount, currentChat)) {
                 getMessagesController().putMonoForumLinkedChat(currentChat.id, currentChat.linked_monoforum_id);
                 Bundle bundle = new Bundle();
                 bundle.putLong("chat_id", currentChat.linked_monoforum_id);
@@ -10434,31 +10437,9 @@ public class ChatActivity extends BaseFragment implements
             setSavedDialog(dialogId);
             TLRPC.TL_forumTopic topic = getMessagesController().getTopicsController().findTopic(-getDialogId(), dialogId);
             if (dialogId != 0 && topic != null) {
-                threadMaxInboxReadId = topic.read_inbox_max_id;
-                threadMaxOutboxReadId = topic.read_outbox_max_id;
-                replyMaxReadId = Math.max(1, topic.read_inbox_max_id);
-
+                this.forumTopic = topic;
+                setMonoForumThreadMessages(topic.read_inbox_max_id, topic.read_outbox_max_id, topic);
                 getMessagesController().getTopicsController().getTopicRepliesCount(dialog_id, DialogObject.getPeerDialogId(topic.from_id));
-
-                /*
-                this.forumTopic = forumTopic;
-                threadMessageObjects = messageObjects;
-                replyingMessageObject = threadMessageObject = threadMessageObjects.get(threadMessageObjects.size() - 1);
-                threadMaxInboxReadId = maxInboxReadId;
-                threadMaxOutboxReadId = maxOutboxReadId;
-                replyMaxReadId = Math.max(1, maxInboxReadId);
-                threadMessageId = threadMessageObject.getId();
-                replyOriginalMessageId = originalMessage;
-                replyOriginalChat = originalChat;
-                isTopic = forumTopic != null;
-                isComments = replyingMessageObject.messageOwner.fwd_from != null && replyingMessageObject.messageOwner.fwd_from.channel_post != 0 && !isTopic;
-                if (isTopic) {
-                    replyingMessageObject.isTopicMainMessage = true;
-                }
-                updatePinnedTopicStarterMessage();
-                updateTopPanel(false);
-                updateBottomOverlay();
-                */
             } else {
                 this.forumTopic = null;
                 threadMessageObjects = null;
@@ -22503,7 +22484,7 @@ public class ChatActivity extends BaseFragment implements
                 updateTopPanel(true);
             }
             if (headerItem != null) {
-                headerItem.setSubItemShown(open_direct, ChatObject.isChannel(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.linked_monoforum_id != 0 && ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id));
+                headerItem.setSubItemShown(open_direct, ChatObject.isChannel(currentChat) && !ChatObject.isMonoForum(currentChat) && currentChat.linked_monoforum_id != 0 && ChatObject.canManageMonoForum(currentAccount, -currentChat.linked_monoforum_id) && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(currentAccount, currentChat));
             }
         } else if (id == NotificationCenter.didReceiveNewMessages) {
             FileLog.d("ChatActivity didReceiveNewMessages start");
@@ -28350,7 +28331,7 @@ public class ChatActivity extends BaseFragment implements
                             bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinNoCaps : R.string.GroupJoinNoCaps));
                             bottomOverlayChatText.setEnabled(true);
                             showGiftButton = chatInfo != null && chatInfo.stargifts_available;
-                            showSuggestButton = currentChat.broadcast_messages_allowed && currentChat.linked_monoforum_id != 0;
+                            showSuggestButton = currentChat.broadcast_messages_allowed && currentChat.linked_monoforum_id != 0 && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(currentAccount, currentChat);
                             accentTextButton = true;
                         }
                         showBottomOverlayProgress(false, false);
@@ -28370,7 +28351,7 @@ public class ChatActivity extends BaseFragment implements
                     }
                     showBottomOverlayProgress(false, bottomOverlayProgress.getTag() != null);
                     showGiftButton = chatInfo != null && chatInfo.stargifts_available;
-                    showSuggestButton = currentChat.broadcast_messages_allowed && currentChat.linked_monoforum_id != 0;
+                    showSuggestButton = currentChat.broadcast_messages_allowed && currentChat.linked_monoforum_id != 0 && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(currentAccount, currentChat);
                 } else if (forumTopic != null && forumTopic.closed) {
                     if (!ChatObject.canManageTopic(currentAccount, currentChat, forumTopic)) {
                         Drawable lock = getContext().getResources().getDrawable(R.drawable.msg_mini_lock2).mutate();

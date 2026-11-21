@@ -226,6 +226,9 @@ public final class ChannelAccessGate {
                 }
             } else if (ChatObject.isMonoForum(chat)) {
                 try {
+                    if (chat.linked_monoforum_id != 0) {
+                        PuregramMonoforumGate.registerMonoforumParent(chat.id, chat.linked_monoforum_id);
+                    }
                     int account = org.telegram.messenger.UserConfig.selectedAccount;
                     org.telegram.messenger.MessagesController mc =
                             org.telegram.messenger.MessagesController.getInstance(account);
@@ -233,6 +236,12 @@ public final class ChannelAccessGate {
                         TLRPC.Chat parent = mc.getMonoForumLinkedChat(chat.id);
                         if (parent != null) {
                             return parent;
+                        }
+                        if (chat.linked_monoforum_id != 0) {
+                            TLRPC.Chat linked = mc.getChat(chat.linked_monoforum_id);
+                            if (linked != null) {
+                                return linked;
+                            }
                         }
                     }
                 } catch (Exception ignored) {
@@ -252,6 +261,10 @@ public final class ChannelAccessGate {
     public static long canonicalIdForChat(TLRPC.Chat chat) {
         if (chat == null) {
             return 0;
+        }
+        if (ChatObject.isMonoForum(chat) && chat.linked_monoforum_id != 0) {
+            PuregramMonoforumGate.registerMonoforumParent(chat.id, chat.linked_monoforum_id);
+            return toCanonicalId(chat.linked_monoforum_id, true);
         }
         TLRPC.Chat effective = resolveEffectiveChat(chat);
         if (effective == null) {

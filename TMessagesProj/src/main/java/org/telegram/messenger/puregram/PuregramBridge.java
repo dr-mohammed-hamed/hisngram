@@ -35,6 +35,12 @@ public final class PuregramBridge {
      * the single source of truth for the pre-open gate. Kept for call-site compatibility.
      */
     public static long toCanonicalDialogId(long id, boolean isChannel) {
+        if (id < 0) {
+            long parentCanonical = org.telegram.messenger.puregram.guard.PuregramMonoforumGate.resolveParentCanonicalId(UserConfig.selectedAccount, id);
+            if (parentCanonical != org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel)) {
+                return parentCanonical;
+            }
+        }
         return org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel);
     }
 
@@ -75,6 +81,17 @@ public final class PuregramBridge {
         }
 
         sanitizeForwardedFromBlocked(res);
+
+        if (dialogId < 0 && ChatObject.isMonoForum(UserConfig.selectedAccount, dialogId)) {
+            for (int i = res.messages.size() - 1; i >= 0; i--) {
+                TLRPC.Message msg = res.messages.get(i);
+                if (msg == null) continue;
+                long fromId = MessageObject.getFromChatId(msg);
+                if (fromId != 0 && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isSenderAllowed(UserConfig.selectedAccount, fromId)) {
+                    res.messages.remove(i);
+                }
+            }
+        }
     }
 
     /**
@@ -96,8 +113,9 @@ public final class PuregramBridge {
                 }
                 if (channelId != 0) {
                     long fwdChannelId = -1000000000000L - channelId;
+                    long canonicalFwdId = toCanonicalDialogId(fwdChannelId, true);
                     org.telegram.messenger.puregram.model.ChannelStatus status =
-                            ContentGuardManager.getInstance().getChannelStatus(fwdChannelId, null);
+                            ContentGuardManager.getInstance().getChannelStatus(canonicalFwdId, null);
 
                     if (status == org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED) {
                         continue;
@@ -234,9 +252,15 @@ public final class PuregramBridge {
                     return !ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null);
                 }
             } else if (dialogId < 0) {
+                int account = mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount;
+                if (ChatObject.isMonoForum(account, dialogId)) {
+                    if (org.telegram.messenger.puregram.guard.PuregramMonoforumGate.shouldBlockMonoforumDownload(account, mo)) {
+                        return true;
+                    }
+                }
                 boolean isChannel = (dialogId <= -1000000000000L)
                         || (mo.messageOwner != null && mo.messageOwner.peer_id instanceof TLRPC.TL_peerChannel)
-                        || ChatObject.isChannel(-dialogId, mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount);
+                        || ChatObject.isChannel(-dialogId, account);
                 long canonicalId = toCanonicalDialogId(dialogId, isChannel);
                 if (ContentGuardManager.isBypassModeForChannel(canonicalId) || ContentGuardManager.getInstance().isScanning(canonicalId)) return false;
                 return !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null);

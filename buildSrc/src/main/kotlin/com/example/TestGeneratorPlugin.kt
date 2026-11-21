@@ -18,6 +18,9 @@ class TestGeneratorPlugin : Plugin<Project> {
             outputDir = project.file("src/androidTest/kotlin")
         }
 
+        // Do not auto-hook generateScheme into preBuild to prevent phantom rewrites of 677 test files on every build.
+        // The task remains registered and can be run explicitly on demand via: ./gradlew :TMessagesProj_AppTests:generateScheme
+        /*
         project.afterEvaluate {
             project.tasks.matching {
                 val name = it.name
@@ -27,6 +30,7 @@ class TestGeneratorPlugin : Plugin<Project> {
                 dependsOn(generateSchemeTask)
             }
         }
+        */
 
     }
 }

@@ -8131,6 +8131,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                         )).show();
                     } else if (chat != null && (chat.monoforum || chat.forum) && topicId == 0) {
                         if (chat.monoforum) {
+                            if (!org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat)) {
+                                return;
+                            }
                             args.putInt("chatMode", ChatActivity.MODE_SUGGESTIONS);
                             args.putBoolean("isSubscriberSuggestions", !ChatObject.canManageMonoForum(currentAccount, chat));
 
@@ -8487,6 +8490,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
 
                 final TLRPC.Chat chat = getMessagesController().getChat(-did);
+                if (chat != null && chat.monoforum && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat)) {
+                    return false;
+                }
                 if (message_id != 0) {
                     if (chat != null && chat.migrated_to != null) {
                         args.putLong("migrated_to", did);

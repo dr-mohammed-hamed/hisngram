@@ -2118,7 +2118,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     drawReactionMention = false;
                     drawPollVotesMention = false;
                 } else {
-                    if (clearingDialog) {
+                    final boolean isBlockedMonoforum = chat != null && ChatObject.isMonoForum(chat) && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat);
+                    if (clearingDialog || isBlockedMonoforum) {
                         drawCount = false;
                         showChecks = false;
                     } else if (unreadCount != 0) {
@@ -2663,6 +2664,20 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         }
 
         if (checkMessage) {
+            final boolean isBlockedMonoforum = chat != null && ChatObject.isMonoForum(chat) && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat);
+            if (isBlockedMonoforum) {
+                messageString = "";
+                messageNameString = null;
+                thumbsCount = 0;
+                hasVideoThumb = false;
+                showChecks = false;
+                drawCount = false;
+                drawMention = false;
+                countString = null;
+                mentionString = null;
+                printingString = null;
+                typingString = "";
+            }
             if (messageString == null) {
                 messageString = "";
             }

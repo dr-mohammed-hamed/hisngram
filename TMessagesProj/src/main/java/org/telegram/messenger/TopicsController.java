@@ -82,6 +82,9 @@ public class TopicsController extends BaseController {
                     }
 
                     topicsIsLoading.put(chatId, 0);
+                    if (getMessagesController().isMonoForum(-chatId)) {
+                        org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterLoadedMonoforumForumTopics(currentAccount, topics);
+                    }
                     processTopics(chatId, topics, null, fromCache, loadType, -1);
                     sortTopics(chatId);
                 });
@@ -150,9 +153,11 @@ public class TopicsController extends BaseController {
                     getMessagesController().putChats(topics.chats, false);
 
                     topicsIsLoading.put(chatId, 0);
+                    org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterLoadedMonoforumTopics(currentAccount, topics.dialogs);
                     processTopics(chatId, ForumUtilities.monoForumTopicToTopic(topics.dialogs), messagesMap, false, loadType, topics.dialogs.size());
                     sortTopics(chatId);
                     getMessagesStorage().saveTopics(-chatId, topicsByChatId.get(chatId), true, true, getConnectionsManager().getCurrentTime());
+                    org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterMonoforumMessagesBeforeStorage(currentAccount, topics.messages);
                     getMessagesStorage().putMessages(topics.messages, false, true, false, 0, false, 0, 0);
 
                     if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT) {
@@ -176,9 +181,11 @@ public class TopicsController extends BaseController {
                     getMessagesController().putChats(topics.chats, false);
 
                     topicsIsLoading.put(chatId, 0);
+                    org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterLoadedMonoforumTopics(currentAccount, topics.dialogs);
                     processTopics(chatId, ForumUtilities.monoForumTopicToTopic(topics.dialogs), messagesMap, false, loadType, topics.count);
                     sortTopics(chatId);
                     getMessagesStorage().saveTopics(-chatId, topicsByChatId.get(chatId), true, true, getConnectionsManager().getCurrentTime());
+                    org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterMonoforumMessagesBeforeStorage(currentAccount, topics.messages);
                     getMessagesStorage().putMessages(topics.messages, false, true, false, 0, false, 0, 0);
 
                     if (!topics.dialogs.isEmpty() && loadType == LOAD_TYPE_LOAD_NEXT) {
@@ -536,6 +543,7 @@ public class TopicsController extends BaseController {
             if (response != null && isMonoForum) {
                 LongSparseArray<TLRPC.Message> messagesMap = new LongSparseArray<>();
                 TLRPC.TL_messages_savedDialogs dialogs = (TLRPC.TL_messages_savedDialogs) response;
+                org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterLoadedMonoforumTopics(currentAccount, dialogs.dialogs);
                 ArrayList<TLRPC.TL_forumTopic> topics = ForumUtilities.monoForumTopicToTopic(dialogs.dialogs);
                 for (int i = 0; i < dialogs.messages.size(); i++) {
                     messagesMap.put(dialogs.messages.get(i).id, dialogs.messages.get(i));
@@ -547,6 +555,7 @@ public class TopicsController extends BaseController {
 
                     processTopics(chatId, topics, messagesMap, false, LOAD_TYPE_LOAD_UNKNOWN, -1);
                     getMessagesStorage().saveTopics(-chatId, topicsByChatId.get(chatId), true, true, getConnectionsManager().getCurrentTime());
+                    org.telegram.messenger.puregram.guard.PuregramMonoforumGate.filterMonoforumMessagesBeforeStorage(currentAccount, dialogs.messages);
                     getMessagesStorage().putMessages(dialogs.messages, false, true, false, 0, false, 0, 0);
 
                     for (TLRPC.TL_forumTopic topic: topics) {

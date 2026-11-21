@@ -3818,7 +3818,13 @@ public class ChatActivityEnterView extends FrameLayout implements
     private boolean suggestButtonVisible;
     private ValueAnimator suggestButtonAppear;
     public void setSuggestionButtonVisible(boolean visible, boolean animated) {
-        if (suggestButtonVisible == visible && animated) return;
+        if (visible && parentFragment != null && !isLiveComment && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isSuggestedPostButtonAllowed(parentFragment.getCurrentAccount(), parentFragment.getCurrentChat())) {
+            visible = false;
+        }
+        setSuggestionButtonVisibleInternal(visible, animated);
+    }
+
+    private void setSuggestionButtonVisibleInternal(final boolean visible, boolean animated) {
         if (suggestButton == null) {
             if (visible || isLiveComment) {
                 createSuggestionButton();

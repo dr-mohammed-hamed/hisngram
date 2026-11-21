@@ -4748,7 +4748,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                             final TLRPC.User user = MessagesController.getInstance(intentAccount).getUser(peerId);
                             if (peerId < 0) {
                                 final TLRPC.Chat chat = MessagesController.getInstance(intentAccount).getChat(-peerId);
-                                if (openDirect && chat.linked_monoforum_id != 0) {
+                                if (openDirect && chat.linked_monoforum_id != 0 && org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isDirectMessageButtonAllowed(intentAccount, chat)) {
                                     final TLRPC.Chat directChat = MessagesController.getInstance(intentAccount).getChat(chat.linked_monoforum_id);
                                     if (directChat == null) {
                                         final TLRPC.TL_channels_getFullChannel req = new TLRPC.TL_channels_getFullChannel();

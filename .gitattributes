@@ -1,0 +1,32 @@
+# Auto-detect text files and normalize line endings
+* text=auto
+
+# Source code files - strictly LF
+*.java text eol=lf
+*.kt text eol=lf
+*.kts text eol=lf
+*.gradle text eol=lf
+*.xml text eol=lf
+*.c text eol=lf
+*.cpp text eol=lf
+*.h text eol=lf
+*.txt text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.properties text eol=lf
+*.sh text eol=lf
+
+# Telegram generated test models - strictly LF
+TMessagesProj_AppTests/** text eol=lf
+
+# Binary files
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.jar binary
+*.aar binary
+*.so binary
+*.keystore binary
+*.jks binary

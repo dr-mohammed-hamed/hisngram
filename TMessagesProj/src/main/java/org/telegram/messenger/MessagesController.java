@@ -11985,7 +11985,7 @@ public class MessagesController extends BaseController implements NotificationCe
             reload = ((SystemClock.elapsedRealtime() - lastQuickReplyServerQueryTime.get(threadMessageId, 0L)) > 60 * 1000);
         } else if (mode == ChatActivity.MODE_WELCOME_MESSAGES) {
             reload = ((SystemClock.elapsedRealtime() - lastWelcomeMessagesServerQueryTime.get(dialogId, 0L)) > 60 * 1000);
-        } else if (mode == ChatActivity.MODE_SAVED) {
+        } else if (mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_SUGGESTIONS) {
             reload = resCount == 0 && (!isInitialLoading || (SystemClock.elapsedRealtime() - lastSavedServerQueryTime.get(threadMessageId, 0L)) > 60 * 1000 || isCache);
         } else {
             reload = resCount == 0 && (!isInitialLoading || (SystemClock.elapsedRealtime() - lastServerQueryTime.get(dialogId, 0L)) > 60 * 1000 || (isCache && isTopic));
@@ -11997,7 +11997,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 lastQuickReplyServerQueryTime.put(threadMessageId, SystemClock.elapsedRealtime());
             } else if (mode == ChatActivity.MODE_WELCOME_MESSAGES) {
                 lastWelcomeMessagesServerQueryTime.put(dialogId, SystemClock.elapsedRealtime());
-            } else if (mode == ChatActivity.MODE_SAVED) {
+            } else if (mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_SUGGESTIONS) {
                 lastSavedServerQueryTime.put(threadMessageId, SystemClock.elapsedRealtime());
             } else if (mode == ChatActivity.MODE_DEFAULT) {
                 lastServerQueryTime.put(dialogId, SystemClock.elapsedRealtime());
@@ -12013,7 +12013,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     hash = MediaDataController.calcHash(hash, message.edit_date);
                     hash = MediaDataController.calcHash(hash, message.date);
                 }
-            } else if (mode == ChatActivity.MODE_DEFAULT || mode == ChatActivity.MODE_SAVED) {
+            } else if (mode == ChatActivity.MODE_DEFAULT || mode == ChatActivity.MODE_SAVED || mode == ChatActivity.MODE_SUGGESTIONS) {
                 final boolean includePeers = true;
                 for (int a = 0, N = messagesRes.messages.size(); a < N; a++) {
                     TLRPC.Message message = messagesRes.messages.get(a);

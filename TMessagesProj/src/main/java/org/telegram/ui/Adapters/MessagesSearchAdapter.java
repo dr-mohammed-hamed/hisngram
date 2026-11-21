@@ -158,6 +158,9 @@ public class MessagesSearchAdapter extends RecyclerListView.SelectionAdapter imp
         ArrayList<MessageObject> searchResults = searchType == 0 ? MediaDataController.getInstance(currentAccount).getFoundMessageObjects() : HashtagSearchController.getInstance(currentAccount).getMessages(searchType);
         for (int i = 0; i < searchResults.size(); ++i) {
             MessageObject m = searchResults.get(i);
+            if (org.telegram.messenger.puregram.guard.PuregramMonoforumGate.shouldFilterMessageFromSearch(currentAccount, m)) {
+                continue;
+            }
             if ((!m.hasValidGroupId() || m.isPrimaryGroupMessage) && !messageIds.contains(m.getId())) {
                 searchResultMessages.add(m);
                 messageIds.add(m.getId());

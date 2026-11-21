@@ -1422,6 +1422,9 @@ public class NotificationsController extends BaseController implements Notificat
     }
 
     private void appendMessage(MessageObject messageObject) {
+        if (org.telegram.messenger.puregram.guard.PuregramMonoforumGate.shouldSuppressMonoforumNotification(currentAccount, messageObject)) {
+            return;
+        }
         for (int i = 0; i < pushMessages.size(); i++) {
             if (
                 pushMessages.get(i).getId() == messageObject.getId() &&
