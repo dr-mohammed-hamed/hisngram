@@ -31,3 +31,14 @@ graphify-out/
 
 # graphify AST cache leaked into the source tree
 TMessagesProj/src/main/java/graphify-out/
+
+# AI Agent tooling & specification artifacts
+.agents/
+.specify/
+implementation_plan*.md
+
+# Root legacy assets
+puregram logo.jpg
+
+# Detached desktop experiment (Windows C#)
+Unigram/

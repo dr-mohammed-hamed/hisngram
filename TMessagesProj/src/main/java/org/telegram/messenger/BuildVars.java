@@ -45,6 +45,7 @@ public class BuildVars {
 
     // Puregram Content Guard Central Gateway
     public static String PUREGRAM_SHARED_SECRET = BuildConfig.PUREGRAM_SHARED_SECRET;
+    public static String CLOUDFLARE_URL = BuildConfig.CLOUDFLARE_URL;
 
     static {
         if (ApplicationLoader.applicationContext != null) {

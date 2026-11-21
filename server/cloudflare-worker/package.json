@@ -1,0 +1,17 @@
+{
+  "name": "puregram-guard-api",
+  "version": "1.0.0",
+  "description": "Serverless AI Content Inspection & D1 Persistent Cache Gateway for HisnGram / Puregram",
+  "main": "src/index.ts",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:init": "wrangler d1 execute puregram-channels-db --file=schema.sql"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20241022.0",
+    "typescript": "^5.6.3",
+    "wrangler": "^3.84.0"
+  },
+  "license": "GPL-2.0"
+}

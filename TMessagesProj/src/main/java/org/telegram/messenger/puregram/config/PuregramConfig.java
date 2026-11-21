@@ -151,6 +151,9 @@ public final class PuregramConfig {
     public String getCloudflareUrl() {
         String url = prefs.getString("cloudflare_worker_url", "");
         if (TextUtils.isEmpty(url)) {
+            if (!TextUtils.isEmpty(org.telegram.messenger.BuildVars.CLOUDFLARE_URL)) {
+                return org.telegram.messenger.BuildVars.CLOUDFLARE_URL;
+            }
             return PuregramConstants.DEFAULT_CLOUDFLARE_URL;
         }
         return url;

@@ -1,13 +1,27 @@
-# Puregram Android (بيورجرام)
+# HisnGram Android (حِصن جرام) — formerly Puregram
 
-[![Telegram Base Version](https://img.shields.io/badge/Telegram%20Base-12.10.5%20(7105)-blue.svg?logo=telegram)](https://github.com/DrKLO/Telegram)
+<p align="center">
+  <img src="docs/assets/logo.jpg" alt="HisnGram Logo" width="160" />
+</p>
+
+[![Telegram Base Version](https://img.shields.io/badge/Telegram%20Base-13.1.1%20(7237)-blue.svg?logo=telegram)](https://github.com/DrKLO/Telegram)
 [![Target SDK](https://img.shields.io/badge/Target%20SDK-Android%2036-green.svg?logo=android)](https://developer.android.com)
 [![Min SDK](https://img.shields.io/badge/Min%20SDK-Android%2021-orange.svg)](https://developer.android.com)
 [![Architecture](https://img.shields.io/badge/ABI-arm64--v8a-purple.svg)](https://developer.android.com/ndk)
 [![License: GPL-2.0](https://img.shields.io/badge/License-GPL%202.0-yellow.svg)](LICENSE)
 [![Cloud Engine](https://img.shields.io/badge/Cloud%20Engine-Cloudflare%20Workers%20%2B%20D1-orange.svg?logo=cloudflare)](server/cloudflare-worker/)
+[![Official Channel](https://img.shields.io/badge/Official%20Channel-@hisn__org-blue.svg?logo=telegram)](https://t.me/hisn_org)
 
-> **Puregram** is a hardened, family-safe Android client for Telegram built with zero-tolerance moral safety policies, real-time AI content classification, zero-byte media download interception, and active session sentinel controls.
+> **HisnGram (حِصن جرام)** is a hardened, family-safe Android client for Telegram built under the **Hisn Ecosystem (منظومة حِصن)** with zero-tolerance moral safety policies, real-time AI content classification, zero-byte media download interception, and active session sentinel controls.
+
+---
+
+> [!NOTE]
+> ### 🛡️ ملاحظة معمارية وتاريخية (Architectural & Historical Identity)
+> انطلق هذا المشروع في بدايته تحت اسم **Puregram (بيورجرام)** ليعبر عن النقاء التام والبيئة النظيفة الآمنة للأسرة. ومع التوسع والتطوير المعماري، أصبح التطبيق رسمياً العميل الأساسي المعتمد ضمن **منظومة حِصن (Hisn Ecosystem)** تحت اسم **HisnGram (حِصن جرام)**.
+>
+> **لماذا تحتفظ الملفات والدوال بالبادئة `puregram`؟**  
+> لضمان استقرار البنية التحتية، وتفادي كسر الروابط والتوافق الخلفي مع قواعد البيانات المحلية (`MessagesStorage`)، وقنوات MTProto المعتمدة، تم الإبقاء على مسميات الحزم الأساسية `org.telegram.messenger.puregram` وكافة التوابع البرمجية، مع توجيه هوية التطبيق الظاهرة للمستخدم بالكامل نحو **HisnGram / حِصن جرام** والقناة الرسمية `@hisn_org`.
 
 ---
 
@@ -165,6 +179,9 @@ APP_HASH=YOUR_APP_HASH
 
 # Puregram Cloud Shared Secret (Optional for custom Cloudflare Worker guard)
 PUREGRAM_SHARED_SECRET=your_secret_token
+
+# Puregram / HisnGuard Cloudflare Worker URL (Optional - defaults to public gateway)
+CLOUDFLARE_URL=https://your-guard-api.your-subdomain.workers.dev
 
 # Keystore configuration (Optional for custom signed release)
 RELEASE_STORE_FILE=../TMessagesProj/config/release.keystore

@@ -166,11 +166,13 @@ android {
         def localAppHash = rootProject.ext.getLocalProp("APP_HASH", "014b35b6184100b085b0d0572f9b5103")
         def localHuaweiAppId = rootProject.ext.getLocalProp("HUAWEI_APP_ID", "101184875")
         def localPuregramSharedSecret = rootProject.ext.getLocalProp("PUREGRAM_SHARED_SECRET", "")
+        def localCloudflareUrl = rootProject.ext.getLocalProp("CLOUDFLARE_URL", "")
 
         buildConfigField "int", "APP_ID", localAppId
         buildConfigField "String", "APP_HASH", "\"" + localAppHash + "\""
         buildConfigField "String", "HUAWEI_APP_ID", "\"" + localHuaweiAppId + "\""
         buildConfigField "String", "PUREGRAM_SHARED_SECRET", "\"" + localPuregramSharedSecret + "\""
+        buildConfigField "String", "CLOUDFLARE_URL", "\"" + localCloudflareUrl + "\""
     }
 
     buildTypes {
