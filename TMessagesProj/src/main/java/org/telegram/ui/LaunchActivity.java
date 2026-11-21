@@ -3248,11 +3248,11 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         if (response instanceof TLRPC.TL_authorization) {
                             TLRPC.TL_authorization auth = (TLRPC.TL_authorization) response;
                             if (!org.telegram.messenger.puregram.PuregramBridge.handleQrAuthResult(currentAccount, auth)) {
-                                AndroidUtilities.runOnUIThread(() -> AlertsCreator.showSimpleAlert(fragment, "تنبيه أمني من Puregram", "تم إلغاء الجلسة وطردها فوراً.\nغير مصرح بربط أجهزة الويب غير المعتمدة للحفاظ على النقاء العائلي."));
+                                AlertsCreator.showSimpleAlert(fragment, "تنبيه أمني من HisnGram", "تم إلغاء الجلسة وطردها فوراً.\nغير مصرح بربط أجهزة الويب غير المعتمدة للحفاظ على النقاء العائلي.");
                                 return;
                             }
                         } else if (!(response instanceof TLRPC.TL_authorization)) {
-                            AndroidUtilities.runOnUIThread(() -> AlertsCreator.showSimpleAlert(fragment, LocaleController.getString(R.string.AuthAnotherClient), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text));
+                            AlertsCreator.showSimpleAlert(fragment, LocaleController.getString(R.string.AuthAnotherClient), LocaleController.getString(R.string.ErrorOccurred) + "\n" + error.text);
                         }
                     }));
                 });

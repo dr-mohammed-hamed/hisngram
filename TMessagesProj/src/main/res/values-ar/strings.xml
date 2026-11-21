@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="AppName">بيورجرام</string>
-    <string name="AppNameBeta">(Beta) بيورجرام</string>
+    <string name="AppName">حِصن جرام</string>
+    <string name="AppNameBeta">(Beta) حِصن جرام</string>
     <string name="LanguageName">العربية</string>
     <string name="English">الإنجليزية</string>
     <string name="LanguageNameInEnglish">Arabic</string>

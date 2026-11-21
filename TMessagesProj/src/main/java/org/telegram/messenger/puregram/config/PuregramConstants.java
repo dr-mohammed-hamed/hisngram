@@ -21,7 +21,8 @@ public final class PuregramConstants {
     public static final String KEY_COMMUNITY_UNPINNED_PREFIX = "community_unpinned_";
     public static final String KEY_COMMUNITY_CHANNEL_ID_PREFIX = "community_channel_id_";
     public static final String KEY_COMMUNITY_LAST_READ_MSG_ID_PREFIX = "community_last_read_msg_";
-    public static final String DEFAULT_COMMUNITY_CHANNEL_USERNAME = "puregram_community";
+    public static final String KEY_COMMUNITY_TARGET_USERNAME = "community_target_username_";
+    public static final String DEFAULT_COMMUNITY_CHANNEL_USERNAME = "hisn_org";
 
     public static final String PROVIDER_AUTO_GATEWAY = "Auto-Gateway";
     public static final String PROVIDER_GEMINI = "Gemini";

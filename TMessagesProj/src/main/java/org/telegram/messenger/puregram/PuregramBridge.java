@@ -368,7 +368,7 @@ public final class PuregramBridge {
         if (msg == null) return;
         // 2. إذا كانت الرسالة إشعاراً بتسجيل دخول إلى الويب، نقوم بتعديل نصها الأمني
         if (isWebLoginAlert(msg.message)) {
-            msg.message = "🛑 تنبيه أمني: تم رصد محاولة تسجيل دخول إلى Telegram Web، وقام Puregram بإلغاء وطرد الجلسة فوراً لحمايتك.";
+            msg.message = "🛑 تنبيه أمني: تم رصد محاولة تسجيل دخول إلى Telegram Web، وقام HisnGram بإلغاء وطرد الجلسة فوراً لحمايتك.";
             if (msg.entities != null) msg.entities.clear();
         } 
         // 3. الحجب الذكي لرمز الـ OTP إذا كان مخصصاً لـ Web

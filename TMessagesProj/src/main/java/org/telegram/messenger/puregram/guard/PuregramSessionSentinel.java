@@ -348,7 +348,7 @@ public final class PuregramSessionSentinel {
                 Context context = ApplicationLoader.applicationContext;
                 if (context == null) return;
 
-                String title = "🛑 تنبيه أمني من Puregram";
+                String title = "🛑 تنبيه أمني من HisnGram";
                 String appName = !TextUtils.isEmpty(auth.app_name) ? auth.app_name : "غير معروف";
                 String message = "تم رصد وطرد جلسة غير مصرح بها بنجاح لحماية حسابك: (" + appName + ").";
 
@@ -390,7 +390,7 @@ public final class PuregramSessionSentinel {
                 Context context = ApplicationLoader.applicationContext;
                 if (context == null) return;
 
-                String title = "⚠️ تنبيه أمني من Puregram";
+                String title = "⚠️ تنبيه أمني من HisnGram";
                 String message = "توجد جلسة ويب نشطة قيد المراقبة. تشترط خوادم تيليجرام مرور 24 ساعة على تسجيل الدخول من هذا الجهاز لطردها تلقائياً. يمكنك إنهاؤها الآن من جهازك القديم أو الانتظار.";
 
                 NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
@@ -417,7 +417,7 @@ public final class PuregramSessionSentinel {
                 if (manager != null) {
                     NotificationChannel channel = new NotificationChannel(
                             CHANNEL_ID,
-                            "تنبيهات أمان Puregram للجلسات",
+                            "تنبيهات أمان HisnGram للجلسات",
                             NotificationManager.IMPORTANCE_HIGH
                     );
                     channel.setDescription("إشعارات فورية عند طرد محاولات تسجيل الدخول غير المصرح بها لـ Telegram Web.");

@@ -247,4 +247,25 @@ public final class PuregramConfig {
     public void setCommunityLastReadMessageId(int account, int msgId) {
         prefs.edit().putInt(PuregramConstants.KEY_COMMUNITY_LAST_READ_MSG_ID_PREFIX + account, msgId).apply();
     }
+
+    public String getCommunityTargetUsername(int account) {
+        return prefs.getString(PuregramConstants.KEY_COMMUNITY_TARGET_USERNAME + account, null);
+    }
+
+    public void setCommunityTargetUsername(int account, String username) {
+        prefs.edit().putString(PuregramConstants.KEY_COMMUNITY_TARGET_USERNAME + account, username).apply();
+    }
+
+    public boolean checkAndMigrateCommunityChannel(int account, String newUsername) {
+        String saved = prefs.getString(PuregramConstants.KEY_COMMUNITY_TARGET_USERNAME + account, null);
+        if (saved == null || !saved.equalsIgnoreCase(newUsername)) {
+            prefs.edit()
+                .putString(PuregramConstants.KEY_COMMUNITY_TARGET_USERNAME + account, newUsername)
+                .remove(PuregramConstants.KEY_COMMUNITY_CHANNEL_ID_PREFIX + account)
+                .putBoolean(PuregramConstants.KEY_COMMUNITY_UNPINNED_PREFIX + account, false)
+                .apply();
+            return true;
+        }
+        return false;
+    }
 }

@@ -71,6 +71,12 @@ public final class PuregramSessionWhitelist {
      */
     private void registerDefaultRules() {
         // التطبيقات المعتمدة افتراضياً من عائلة Puregram
+        addAllowedAppName("HisnGram Windows");
+        addAllowedAppName("HisnGram Desktop");
+        addAllowedAppName("HisnGram macOS");
+        addAllowedAppName("HisnGram Linux");
+        addAllowedAppName("HisnGram");
+        addAllowedAppName("Hisngram");
         addAllowedAppName("Puregram Windows");
         addAllowedAppName("Puregram Desktop");
         addAllowedAppName("Puregram macOS");

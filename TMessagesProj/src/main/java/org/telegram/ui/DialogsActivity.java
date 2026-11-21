@@ -13828,10 +13828,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 }
             }
         }
-        io.add(R.drawable.msg_settings_old, "إعدادات Puregram", () -> {
+        io.add(R.drawable.msg_settings_old, "إعدادات HisnGram", () -> {
             presentFragment(new org.telegram.messenger.puregram.ui.PuregramSettingsActivity());
         });
-        io.add(R.drawable.msg_channel, "مجتمع Puregram الرسمي", () -> {
+        io.add(R.drawable.msg_channel, "منظومة حصن", () -> {
             MessagesController.getInstance(currentAccount).openByUserName(
                 org.telegram.messenger.puregram.config.PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME,
                 DialogsActivity.this,

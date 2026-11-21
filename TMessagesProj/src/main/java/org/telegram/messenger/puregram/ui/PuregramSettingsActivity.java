@@ -129,7 +129,7 @@ public class PuregramSettingsActivity extends BaseFragment {
     public View createView(Context context) {
         actionBar.setBackButtonImage(R.drawable.ic_ab_back);
         actionBar.setAllowOverlayTitle(true);
-        actionBar.setTitle("إعدادات بيورجرام (Puregram)");
+        actionBar.setTitle("إعدادات حِصن جرام (HisnGram)");
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(int id) {
@@ -428,7 +428,7 @@ public class PuregramSettingsActivity extends BaseFragment {
                     if (position == aiHeaderRow) {
                         cell.setText("منظومة الذكاء الاصطناعي (AI Engine)");
                     } else if (position == communityHeaderRow) {
-                        cell.setText("مجتمع Puregram والدعم");
+                        cell.setText("مجتمع منظومة حصن والدعم");
                     } else if (position == cloudHeaderRow) {
                         cell.setText("منظومة السحابة والقواعد (Cloud Storage)");
                     }
@@ -451,7 +451,7 @@ public class PuregramSettingsActivity extends BaseFragment {
                         }
                         cell.setTextAndValue("نموذج فحص القنوات", modelDisplay, false);
                     } else if (position == communityChannelRow) {
-                        cell.setTextAndValue("قناة Puregram الرسمية", "@" + PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME, true);
+                        cell.setTextAndValue("قناة منظومة حصن الرسمية", "@" + PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME, true);
                     } else if (position == communityRepinRow) {
                         boolean isUnpinned = PuregramConfig.getInstance().isCommunityUnpinned(currentAccount);
                         cell.setTextAndValue("تثبيت القناة في الواجهة", isUnpinned ? "غير مثبتة (اضغط للتثبيت)" : "مثبتة في القمة دائماً ✅", false);

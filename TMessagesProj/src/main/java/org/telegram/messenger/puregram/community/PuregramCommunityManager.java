@@ -58,8 +58,9 @@ public final class PuregramCommunityManager implements NotificationCenter.Notifi
 
     private PuregramCommunityManager(int account) {
         this.currentAccount = account;
+        boolean migrated = PuregramConfig.getInstance().checkAndMigrateCommunityChannel(currentAccount, PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME);
         long cachedChannelId = PuregramConfig.getInstance().getCommunityChannelId(currentAccount);
-        if (cachedChannelId != 0) {
+        if (!migrated && cachedChannelId != 0) {
             this.communityDialogId = -cachedChannelId;
         }
         AndroidUtilities.runOnUIThread(() -> {
@@ -85,6 +86,22 @@ public final class PuregramCommunityManager implements NotificationCenter.Notifi
      * Initializes community channel check during MessagesController startup or reconnection.
      */
     public void init() {
+        boolean migrated = PuregramConfig.getInstance().checkAndMigrateCommunityChannel(currentAccount, PuregramConstants.DEFAULT_COMMUNITY_CHANNEL_USERNAME);
+        if (migrated) {
+            final long oldDid = communityDialogId;
+            communityDialogId = 0;
+            communityDialog = null;
+            lastFetchTime = 0;
+            if (oldDid != 0) {
+                AndroidUtilities.runOnUIThread(() -> {
+                    MessagesController mc = MessagesController.getInstance(currentAccount);
+                    if (mc != null) {
+                        removeOldCommunityDialog(mc, oldDid);
+                    }
+                });
+            }
+        }
+
         if (PuregramConfig.getInstance().isCommunityUnpinned(currentAccount)) {
             return;
         }
@@ -136,6 +153,23 @@ public final class PuregramCommunityManager implements NotificationCenter.Notifi
                 }
             });
         });
+    }
+
+    private void removeOldCommunityDialog(MessagesController mc, long oldDid) {
+        if (mc == null || oldDid == 0) return;
+        TLRPC.Chat chat = mc.getChat(-oldDid);
+        boolean isMember = (chat != null && !chat.left);
+        TLRPC.Dialog oldDialog = mc.dialogs_dict.get(oldDid);
+        if (!isMember) {
+            mc.dialogs_dict.remove(oldDid);
+            mc.dialogMessage.remove(oldDid);
+            mc.dialogs_read_inbox_max.remove(oldDid);
+            MessagesStorage.getInstance(currentAccount).deleteDialog(oldDid, 0);
+            NotificationCenter.getInstance(currentAccount).postNotificationName(NotificationCenter.dialogDeleted, oldDid, 0);
+        } else if (oldDialog != null) {
+            oldDialog.pinned = false;
+            oldDialog.pinnedNum = 0;
+        }
     }
 
     /**

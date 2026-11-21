@@ -99,6 +99,63 @@
           "other_platform_oauth_client": []
         }
       }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:817506661926:android:0f39b9d4036bd1db5c58e7",
+        "android_client_info": {
+          "package_name": "org.hisngram.messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdzbBphGu-UN4NqEEKZIP2kd2gjYBTo_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:817506661926:android:97e00b9474c7b61d5c58e7",
+        "android_client_info": {
+          "package_name": "org.hisngram.messenger.beta"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdzbBphGu-UN4NqEEKZIP2kd2gjYBTo_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:817506661926:android:beae6627746875bc5c58e7",
+        "android_client_info": {
+          "package_name": "org.hisngram.messenger.web"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBdzbBphGu-UN4NqEEKZIP2kd2gjYBTo_c"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
     }
   ],
   "configuration_version": "1"
