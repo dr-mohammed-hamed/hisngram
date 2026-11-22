@@ -1412,7 +1412,7 @@ public class ChatActivity extends BaseFragment implements
                     attachItem.setVisibility(View.GONE);
                 }
                 if (headerItem != null) {
-                    headerItem.setVisibility(View.VISIBLE);
+                    headerItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
                 if (otherIcon != null) {
                     otherIcon.setIconVisible(false);
@@ -3495,6 +3495,21 @@ public class ChatActivity extends BaseFragment implements
                 AndroidUtilities.removeFromParent(gateView);
                 gateView = null;
             }
+            if (headerItem != null) {
+                headerItem.setVisibility(View.VISIBLE);
+            }
+            if (searchIconItem != null && showSearchAsIcon) {
+                searchIconItem.setVisibility(View.VISIBLE);
+            }
+            if (audioCallIconItem != null && showAudioCallAsIcon) {
+                audioCallIconItem.setVisibility(View.VISIBLE);
+            }
+            if (topicCreateItem != null && UserObject.isBotForumWithEditableTopics(currentUser)) {
+                topicCreateItem.setVisibility(View.VISIBLE);
+            }
+            if (getParentActivity() != null) {
+                AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+            }
             if (currentChat != null) {
                 getMessagesController().startShortPoll(currentChat, classGuid, false);
             }
@@ -3561,8 +3576,32 @@ public class ChatActivity extends BaseFragment implements
             gateView.setVerdictText(false);
         }
         AndroidUtilities.removeFromParent(gateView);
-        contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
-        gateView.bringToFront();
+        int actionBarIndex = contentView.indexOfChild(actionBar);
+        if (actionBarIndex >= 0) {
+            contentView.addView(gateView, actionBarIndex, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
+        } else {
+            contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
+        }
+        if (headerItem != null) {
+            headerItem.setVisibility(View.GONE);
+        }
+        if (searchIconItem != null) {
+            searchIconItem.setVisibility(View.GONE);
+        }
+        if (audioCallIconItem != null) {
+            audioCallIconItem.setVisibility(View.GONE);
+        }
+        if (topicCreateItem != null) {
+            topicCreateItem.setVisibility(View.GONE);
+        }
+        if (searchItem != null) {
+            searchItem.setVisibility(View.GONE);
+        }
+        firstLoading = false;
+        resumeDelayedFragmentAnimation();
+        if (getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+        }
     }
 
     private void fillInviterId(boolean load) {
@@ -3645,6 +3684,9 @@ public class ChatActivity extends BaseFragment implements
         if (gateView != null) {
             AndroidUtilities.removeFromParent(gateView);
             gateView = null;
+        }
+        if (getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
         }
         try {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.puregramVerdictChanged);
@@ -18864,6 +18906,8 @@ public class ChatActivity extends BaseFragment implements
                     int contentWidthSpec = View.MeasureSpec.makeMeasureSpec(allWidth, View.MeasureSpec.EXACTLY);
                     int contentHeightSpec = View.MeasureSpec.makeMeasureSpec(allHeight, View.MeasureSpec.EXACTLY);
                     child.measure(contentWidthSpec, contentHeightSpec);
+                } else if (child == gateView) {
+                    child.measure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(allHeight, View.MeasureSpec.EXACTLY));
                 } else if (child == chatListView || child == chatListThanosEffect || child instanceof TextSelectionHelper.TextSelectionOverlay) {
                     int contentWidthSpec = MeasureSpec.makeMeasureSpec(widthSize, MeasureSpec.EXACTLY);
                     int h = allHeight
@@ -19026,9 +19070,13 @@ public class ChatActivity extends BaseFragment implements
 
                 switch (verticalGravity) {
                     case Gravity.TOP:
-                        childTop = lp.topMargin + getPaddingTop();
-                        if (child != actionBar && actionBar.getVisibility() == VISIBLE) {
-                            childTop += actionBar.getMeasuredHeight();
+                        if (child == gateView) {
+                            childTop = 0;
+                        } else {
+                            childTop = lp.topMargin + getPaddingTop();
+                            if (child != actionBar && actionBar.getVisibility() == VISIBLE) {
+                                childTop += actionBar.getMeasuredHeight();
+                            }
                         }
                         break;
                     case Gravity.CENTER_VERTICAL:
@@ -27557,6 +27605,9 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean needDelayOpenAnimation() {
+        if (gateLocked) {
+            return false;
+        }
         if (chatMode != MODE_SCHEDULED && getParentLayout() != null && getParentLayout().getFragmentStack().size() > 1) {
             BaseFragment previousFragment = getParentLayout().getFragmentStack().get(getParentLayout().getFragmentStack().size() - 2);
             if (previousFragment instanceof ChatActivity && ((ChatActivity) previousFragment).isKeyboardVisible()) {
@@ -28562,7 +28613,7 @@ public class ChatActivity extends BaseFragment implements
                     editTextItem.setVisibility(View.GONE);
                 }
                 if (headerItem != null) {
-                    headerItem.setVisibility(View.VISIBLE);
+                    headerItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
             } else {
                 if (botUser != null && currentUser != null && currentUser.bot || currentUser != null && currentUser.id == UserObject.VERIFY || chatMode == MODE_SAVED && getSavedDialogId() != getUserConfig().getClientUserId()) {
@@ -30298,6 +30349,9 @@ public class ChatActivity extends BaseFragment implements
     @Override
     public void onResume() {
         super.onResume();
+        if (gateLocked && gateView != null && getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+        }
         org.telegram.messenger.puregram.community.PuregramCommunityManager.getInstance(currentAccount).onChatOpened(dialog_id);
         checkShowBlur(false);
         activityResumeTime = System.currentTimeMillis();
@@ -39163,16 +39217,16 @@ public class ChatActivity extends BaseFragment implements
                 }
             } else {
                 if (headerItem != null) {
-                    headerItem.setVisibility(View.VISIBLE);
+                    headerItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
                 if (audioCallIconItem != null && showAudioCallAsIcon) {
-                    audioCallIconItem.setVisibility(View.VISIBLE);
+                    audioCallIconItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
                 if (topicCreateItem != null) {
-                    topicCreateItem.setVisibility(View.VISIBLE);
+                    topicCreateItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
                 if (searchIconItem != null && showSearchAsIcon) {
-                    searchIconItem.setVisibility(View.VISIBLE);
+                    searchIconItem.setVisibility(gateLocked && gateView != null ? View.GONE : View.VISIBLE);
                 }
                 if (editTextItem != null) {
                     editTextItem.setVisibility(View.GONE);
@@ -43135,6 +43189,9 @@ public class ChatActivity extends BaseFragment implements
             if (avatarContainer != null) {
                 avatarContainer.updateColors();
             }
+            if (gateView != null) {
+                gateView.updateColors();
+            }
             if (contentView != null) {
                 contentView.invalidateBlurredViews();
                 contentView.invalidateBackground();
@@ -44831,6 +44888,9 @@ public class ChatActivity extends BaseFragment implements
 
     @Override
     public boolean isLightStatusBar() {
+        if (gateLocked && gateView != null) {
+            return !Theme.isCurrentThemeDark();
+        }
         if (isReport()) {
             Theme.ResourcesProvider resourcesProvider = getResourceProvider();
             int color;

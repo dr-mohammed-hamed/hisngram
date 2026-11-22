@@ -35,7 +35,7 @@ public class PuregramGateView extends FrameLayout {
     private OnScanClickListener scanListener;
     private boolean scanning;
     private ChannelAccessGate.Verdict currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
-    private int titleColorKey = Theme.key_dialogTextBlack;
+    private int titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
     private long currentCanonicalId = 0L;
 
     public PuregramGateView(Context context) {
@@ -57,7 +57,7 @@ public class PuregramGateView extends FrameLayout {
         titleView.setGravity(Gravity.CENTER);
         titleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
         titleView.setTypeface(AndroidUtilities.bold());
-        titleView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
+        titleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlackText));
         titleView.setText("🔒 غير مفحوصة");
         titleView.setContentDescription("🔒 غير مفحوصة");
         container.addView(titleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 8));
@@ -65,7 +65,7 @@ public class PuregramGateView extends FrameLayout {
         subtitleView = new TextView(context);
         subtitleView.setGravity(Gravity.CENTER);
         subtitleView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        subtitleView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         subtitleView.setText("لم يتم التحقق من هذه القناة بعد.\nاضغط زر الفحص اليدوي للمتابعة.");
         subtitleView.setContentDescription("لم يتم التحقق من هذه القناة بعد");
         container.addView(subtitleView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 20));
@@ -92,7 +92,7 @@ public class PuregramGateView extends FrameLayout {
         hintView = new TextView(context);
         hintView.setGravity(Gravity.CENTER);
         hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
-        hintView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        hintView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         hintView.setText("لن يتم تحميل أي رسائل حتى يسمح الفحص.\nزر الرجوع يعمل بشكل طبيعي.");
         container.addView(hintView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER));
     }
@@ -142,7 +142,7 @@ public class PuregramGateView extends FrameLayout {
 
     public void setUnknown() {
         currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
-        titleColorKey = Theme.key_dialogTextBlack;
+        titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
         titleView.setText("🔒 غير مفحوصة");
         titleView.setContentDescription("🔒 غير مفحوصة");
         titleView.setTextColor(Theme.getColor(titleColorKey));
@@ -202,7 +202,7 @@ public class PuregramGateView extends FrameLayout {
      */
     public void setForbidden() {
         currentVerdict = ChannelAccessGate.Verdict.BLOCKED;
-        titleColorKey = Theme.key_dialogTextBlack;
+        titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
         titleView.setText("⚠️ القناة غير متاحة");
         titleView.setContentDescription("⚠️ القناة غير متاحة");
         titleView.setTextColor(Theme.getColor(titleColorKey));
@@ -249,8 +249,8 @@ public class PuregramGateView extends FrameLayout {
     public void updateColors() {
         setBackgroundColor(Theme.getColor(Theme.key_windowBackgroundWhite));
         titleView.setTextColor(Theme.getColor(titleColorKey));
-        subtitleView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
-        hintView.setTextColor(Theme.getColor(Theme.key_dialogTextGray2));
+        subtitleView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
+        hintView.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteGrayText));
         scanButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
         // Simple flat shape only (no shadows/bitmaps) for 60fps.
         scanButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10), Theme.getColor(Theme.key_featuredStickers_addButton)));

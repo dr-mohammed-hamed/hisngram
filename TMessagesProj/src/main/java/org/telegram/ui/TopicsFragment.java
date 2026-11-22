@@ -470,7 +470,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 for (int i = 0; i < getChildCount(); i++) {
                     View child = getChildAt(i);
                     if (!(child instanceof ActionBar)) {
-                        if (child.getFitsSystemWindows()) {
+                        if (child == gateView || child.getFitsSystemWindows()) {
                             measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0);
                         } else {
                             measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, actionBarHeight);
@@ -546,7 +546,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                             case Gravity.TOP:
                             default:
                                 childTop = parentTop + lp.topMargin;
-                                if (!(child instanceof ActionBar) && !isInPreviewMode()) {
+                                if (!(child instanceof ActionBar) && child != gateView && !isInPreviewMode()) {
                                     childTop += actionBar.getTop() + actionBar.getMeasuredHeight();
                                 }
                         }
@@ -2769,6 +2769,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             AndroidUtilities.removeFromParent(gateView);
             gateView = null;
         }
+        if (getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+        }
         try {
             NotificationCenter.getGlobalInstance().removeObserver(this, NotificationCenter.puregramVerdictChanged);
         } catch (Exception ignored) {}
@@ -2891,6 +2894,15 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 AndroidUtilities.removeFromParent(gateView);
                 gateView = null;
             }
+            if (other != null) {
+                other.setVisibility(View.VISIBLE);
+            }
+            if (searchItem != null) {
+                searchItem.setVisibility(View.VISIBLE);
+            }
+            if (getParentActivity() != null) {
+                AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+            }
             TLRPC.Chat chat = getMessagesController().getChat(chatId);
             if (chat != null && ChatObject.isChannel(chat)) {
                 getMessagesController().startShortPoll(chat, classGuid, false);
@@ -2941,8 +2953,21 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             gateView.setVerdictText(false);
         }
         AndroidUtilities.removeFromParent(gateView);
-        contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
-        gateView.bringToFront();
+        int actionBarIndex = contentView.indexOfChild(actionBar);
+        if (actionBarIndex >= 0) {
+            contentView.addView(gateView, actionBarIndex, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        } else {
+            contentView.addView(gateView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
+        }
+        if (other != null) {
+            other.setVisibility(View.GONE);
+        }
+        if (searchItem != null) {
+            searchItem.setVisibility(View.GONE);
+        }
+        if (getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+        }
     }
 
     private void updateTopicsList(boolean animated, boolean enalbeEnterAnimation) {
@@ -3557,6 +3582,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
 
     @Override
     public boolean isLightStatusBar() {
+        if (gateLocked && gateView != null) {
+            return !Theme.isCurrentThemeDark();
+        }
         int color = searching ? getThemedColor(Theme.key_windowBackgroundWhite) : getThemedColor(Theme.key_actionBarDefault);
         if (actionBar.isActionModeShowed()) {
             color = getThemedColor(Theme.key_actionBarActionModeDefault);
@@ -4104,6 +4132,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
     @Override
     public void onResume() {
         super.onResume();
+        if (gateLocked && gateView != null && getParentActivity() != null) {
+            AndroidUtilities.setLightStatusBar(getParentActivity(), isLightStatusBar());
+        }
         getMessagesController().getTopicsController().onTopicFragmentResume(chatId);
         animatedUpdateEnabled = false;
         AndroidUtilities.updateVisibleRows(recyclerListView);
@@ -4362,6 +4393,9 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                 actionBar.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItem), false, true);
                 actionBar.setPopupItemsColor(getThemedColor(Theme.key_actionBarDefaultSubmenuItemIcon), true, true);
                 actionBar.setPopupItemsSelectorColor(getThemedColor(Theme.key_dialogButtonSelector), true);
+            }
+            if (gateView != null) {
+                gateView.updateColors();
             }
             if (blurredView != null) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
