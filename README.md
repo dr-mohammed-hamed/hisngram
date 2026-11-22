@@ -62,7 +62,7 @@ Telegram is an open, high-performance messaging infrastructure. However, its unm
 | :--- | :---: | :---: | :---: | :---: |
 | **Fail-Closed Content Gate** | ❌ None (Open) | ❌ None | ❌ None | ✅ **Yes (O(1) Pre-Open Check)** |
 | **Zero-Byte Media Interception** | ❌ Buffers preview | ❌ Buffers preview | ❌ Buffers preview | ✅ **Yes (`FileLoader` Hard-Stop)** |
-| **Multi-Provider AI Inspection** | ❌ None | ❌ None | ❌ None | ✅ **5-Provider Cascade + D1** |
+| **Multi-Provider AI Inspection** | ❌ None | ❌ None | ❌ None | ✅ **Multi-Tier Cascade + D1** |
 | **Native NSFW/Scam Fast-Path** | ❌ Client renders | ❌ Client renders | ❌ Bypasses flags | ✅ **Instant Auto-Ban & Cloud Sync** |
 | **Forward Sanitization** | ❌ Raw forward | ❌ Raw forward | ❌ Raw forward | ✅ **Dynamic Text & Media Scrub** |
 | **Session Sentinel (Anti-Web)** | ❌ Allows all | ❌ Allows all | ❌ Allows all | ✅ **Instant Web Session Eviction** |

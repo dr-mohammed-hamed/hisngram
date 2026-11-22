@@ -34,7 +34,12 @@ function verifyAuth(request: Request, env: Env): boolean {
   }
   const authHeader = request.headers.get("Authorization") || "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  return token === env.APP_SHARED_SECRET.trim();
+  if (!token) {
+    return false;
+  }
+  // Support comma-separated secrets for seamless migration and zero-downtime backwards compatibility
+  const allowedSecrets = env.APP_SHARED_SECRET.split(",").map((s) => s.trim()).filter(Boolean);
+  return allowedSecrets.includes(token);
 }
 
 async function ensureSchema(env: Env): Promise<void> {
