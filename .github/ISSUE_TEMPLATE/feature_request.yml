@@ -1,0 +1,35 @@
+name: "💡 Feature Request / اقتراح ميزة جديدة"
+description: "Suggest an improvement or new feature for HisnGram / اقتراح ميزة أو تحسين"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        نرحب بجميع الأفكار والمقترحات التي تسهم في تعزيز رسالة حِصن جرام وتطوير تجربة المستخدم النظيفة والآمنة!
+
+  - type: textarea
+    id: problem_statement
+    attributes:
+      label: "Problem or Need / ما هي المشكلة أو الاحتياج؟"
+      description: "هل هناك نقص حالي أو تجربة غير مريحة تود حلها؟"
+      placeholder: "أشعر أن هناك حاجة إلى ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposed_solution
+    attributes:
+      label: "Proposed Solution / ما هو حلك أو الميزة المقترحة؟"
+      description: "اشرح الفكرة وكيف تفيد مستخدمي التطبيق"
+      placeholder: "أقترح إضافة خيار أو تحسين يتيح ..."
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: safety_alignment
+    attributes:
+      label: "Safety & Policy Alignment / التوافق مع سياسة حِصن جرام"
+      options:
+        - label: "الميزة المقترحة لا تفتح محتوى إباحي، ولا تعيد إعلانات أو قصص Stories، وتتوافق مع هوية التطبيق الآمنة للأسرة."
+          required: true

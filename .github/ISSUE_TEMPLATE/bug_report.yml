@@ -1,0 +1,69 @@
+name: "🐛 Bug Report / تقرير عن خطأ"
+description: "Report a bug or reproducible issue in HisnGram / الإبلاغ عن مشكلة فنية"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        شكراً لك على المساعدة في تحسين حِصن جرام!
+        يرجى ملء البيانات التالية بدقة لنتمكن من إعادة تكرار المشكلة وحلها سريعاً.
+        *ملاحظة: إذا كانت المشكلة تتعلق بثغرة أمنية أو التفاف، يرجى مراجعة [SECURITY.md](SECURITY.md) للإبلاغ بشكل آمن.*
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: "Component / المكون المتأثر"
+      description: "حدد الجزء المتأثر في التطبيق"
+      options:
+        - "Content Guard & Channel Gate (بوابة حظر وفحص القنوات)"
+        - "Session Sentinel & Web OTP (حماية الجلسات والويب)"
+        - "Media & File Downloads (تحميل الوسائط والملفات)"
+        - "Chats & Messages (المحادثات والرسائل)"
+        - "UI, Arabic Typography & Theme (الواجهة والخط العربي والسمات)"
+        - "Crash on Launch / Build Error (انهيار عند التشغيل أو خطأ بناء)"
+        - "Other (أخرى)"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: "HisnGram Version / رقم إصدار التطبيق"
+      placeholder: "e.g., 13.1.1 (Build 7237)"
+    validations:
+      required: true
+
+  - type: input
+    id: device_info
+    attributes:
+      label: "Device & Android Version / نوع الجهاز وإصدار أندرويد"
+      placeholder: "e.g., Samsung Galaxy S23 (Android 14) / Xiaomi Redmi Note 12"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: "Steps to Reproduce / خطوات إعادة تكرار المشكلة"
+      description: "ما هي الخطوات الدقيقة التي قمت بها قبل ظهور الخطأ؟"
+      placeholder: |
+        1. الذهاب إلى ...
+        2. النقر على ...
+        3. ملاحظة ظهور الخطأ ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: "Expected vs Actual Behavior / السلوك المتوقع مقارنة بالفعلي"
+      placeholder: "ماذا كان يُفترض أن يحدث، وماذا حدث بالفعل؟"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs_or_screenshots
+    attributes:
+      label: "Logs or Screenshots / لقطات شاشة أو سجلات (اختياري)"
+      description: "تنبيه: لا ترفع أي صور تحتوي على معلومات شخصية أو محادثات خاصة!"
