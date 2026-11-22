@@ -78,9 +78,9 @@ Telegram is an open, high-performance messaging infrastructure. However, its unm
 
 ## 3. Key Features & Implementation Details
 
-### 🛡️ AI Content Inspection Engine (5-Provider Cascade)
+### 🛡️ AI Content Inspection Engine (High-Availability Cascade)
 Puregram integrates a serverless AI inspection gateway deployed on Cloudflare Workers and backed by Cloudflare D1 persistent storage:
-- **Cascade Priority**: Automatically fails over across **Groq Cloud** (`qwen/qwen3.8-27b`), **Cerebras Cloud** (`qwen-3.8-27b`), **Google Gemini** (`gemma-4-26b-a4b-it`), **OpenRouter**, and **NVIDIA NIM** (`minimaxai/minimax-m3.1-flash`), with fallback to custom OpenAI-compatible endpoints.
+- **Cascade Priority**: High-resilience failover across multiple high-throughput cloud AI providers and inference accelerators, with seamless fallback to custom OpenAI-compatible endpoints.
 - **Fail-Closed Anti-Poisoning Floor**: Clean verdicts require a minimum confidence score of `50%` and an explicit reason. Any ambiguous verdict is quarantined to `REVIEW` status.
 - **Permanent Verdict Caching**: Stored verdicts remain valid in memory and persistent storage, triggering re-scans only upon manual user request.
 
