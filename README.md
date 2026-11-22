@@ -167,7 +167,11 @@ cd puregram
 ```
 
 ### Step 2: Configure Environment (`local.properties`)
-Create a `local.properties` file in the project root to configure your Telegram API credentials and signing configuration without modifying version-controlled files:
+Copy the provided template [`local.properties.example`](local.properties.example) to `local.properties` in the project root to configure your SDK path, Telegram API credentials, and signing configuration without modifying version-controlled files:
+
+```bash
+cp local.properties.example local.properties
+```
 
 ```properties
 sdk.dir=/path/to/android-sdk
@@ -190,8 +194,33 @@ RELEASE_KEY_ALIAS=androidkey
 RELEASE_KEY_PASSWORD=android
 ```
 
-### Step 3: Fast Builds with Prebuilt Native Libraries
-Puregram is configured with `puregram.usePrebuiltSo=true` in `gradle.properties`. This avoids rebuilding multi-million line C++ NDK sources (`tmessages.49`) during standard development, dramatically accelerating build times:
+### Step 3: Native Library Setup (Prebuilt vs C++ Compilation)
+
+> [!IMPORTANT]
+> ### ⚙️ لماذا نستخدم المكتبة الثنائية المبنية مسبقاً (`puregram.usePrebuiltSo=true`)؟
+> **Why Prebuilt Native Libraries?**  
+> تعتمد نواة تيليجرام الأصلية (`tmessages.49`) على أكثر من **2.5 مليون سطر كود بلغة C/C++** (تتضمن BoringSSL, WebRTC, FFmpeg, Opus, libvpx, TDLib). تتطلب عملية تجميع النواة من الصفر بيئة NDK صارمة (`27.0.12077973`) و CMake (`3.22.1`)، وتستغرق عملية التجميع ما بين **45 إلى 60 دقيقة** وتستهلك موارد الذاكرة والمعالج بشكل هائل.
+>
+> لتسريع عملية البناء للمطورين وجعل التطوير مقتصراً على طبقة Java/Kotlin في ثوانٍ معدودة، تم تفعيل خيار `puregram.usePrebuiltSo=true` افتراضياً في `gradle.properties`. ولتجنب تضخم مستودع Git بملفات ثنائية ضخمة، يتم تجهيز المكتبة عبر سكربت إعداد سريع بخطوة واحدة:
+>
+> **أمر التجهيز الآلي بخطوة واحدة:**
+> - **Windows (PowerShell)**:
+>   ```powershell
+>   powershell -ExecutionPolicy Bypass -File scripts\setup_prebuilt_so.ps1
+>   ```
+> - **Linux / macOS (Bash)**:
+>   ```bash
+>   chmod +x scripts/setup_prebuilt_so.sh
+>   ./scripts/setup_prebuilt_so.sh
+>   ```
+> *يقوم السكربت تلقائياً باستخراج `libtmessages.49.so` من أي ملف APK محلي أو تنزيلها مباشرة من إصدارات GitHub Releases وتثبيتها في `TMessagesProj/src/main/jniLibs/arm64-v8a/`.*
+>
+> **هل تريد تجميع C++ NDK بنفسك من المصدر؟**  
+> إذا كنت ترغب في تعديل كود الـ C++ أو بنائه بنفسك:
+> 1. تأكد من تحميل الحزم الفرعية كاملة: `git submodule update --init --recursive`
+> 2. عيّن `puregram.usePrebuiltSo=false` في `gradle.properties`.
+
+### Step 4: Build APK
 
 ```bash
 # Build arm64-v8a debug APK
@@ -224,7 +253,7 @@ npx wrangler deploy
 ## 7. Credits & Upstream Attribution
 
 Puregram is a downstream fork of the official open-source [Telegram for Android](https://github.com/DrKLO/Telegram) client:
-- Upstream Base: Telegram for Android `12.10.5 (7105)`
+- Upstream Base: Telegram for Android `13.1.1 (7237)`
 - Original Author: [Telegram FZ-LLC / DrKLO](https://github.com/DrKLO)
 - Puregram Lead Architect: [Dr. Mohammed Hamed](https://github.com/dr-mohammed-hamed)
 - Desktop Architecture Inspiration: [Unigram](https://github.com/UnigramDev/Unigram)

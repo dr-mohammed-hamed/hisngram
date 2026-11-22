@@ -118,6 +118,19 @@ android {
 
     if (usePrebuiltSo) {
         sourceSets.main.jniLibs.srcDirs = ['src/main/jniLibs']
+        afterEvaluate {
+            def prebuiltSo = file("src/main/jniLibs/arm64-v8a/libtmessages.49.so")
+            if (!prebuiltSo.exists()) {
+                logger.warn("==================================================================================")
+                logger.warn("[Puregram Build Warning] Prebuilt native library not found:")
+                logger.warn("  TMessagesProj/src/main/jniLibs/arm64-v8a/libtmessages.49.so")
+                logger.warn("To setup the prebuilt library in one command, run:")
+                logger.warn("  powershell -ExecutionPolicy Bypass -File scripts\\setup_prebuilt_so.ps1 (Windows)")
+                logger.warn("  or ./scripts/setup_prebuilt_so.sh (Linux/macOS)")
+                logger.warn("Or set 'puregram.usePrebuiltSo=false' in gradle.properties to build from C++ source via NDK.")
+                logger.warn("==================================================================================")
+            }
+        }
     } else {
         sourceSets.main.jniLibs.srcDirs = ['./jni/']
         externalNativeBuild {

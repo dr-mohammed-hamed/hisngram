@@ -1,0 +1,26 @@
+## Template configuration for HisnGram / Puregram
+## Copy this file to 'local.properties' and fill in your values.
+## DO NOT commit your actual 'local.properties' to version control!
+
+# Android SDK & NDK paths
+sdk.dir=/path/to/android-sdk
+ndk.dir=/path/to/android-sdk/ndk/27.0.12077973
+
+# Telegram API Credentials (Obtain from https://my.telegram.org)
+# If left unset, defaults to public Telegram test credentials
+APP_ID=YOUR_APP_ID
+APP_HASH=YOUR_APP_HASH
+HUAWEI_APP_ID=101184875
+
+# Keystore signing configuration (Optional - for custom release signing)
+# If left unset, falls back to the development test keystore with password 'android'
+# RELEASE_STORE_FILE=../TMessagesProj/config/release.keystore
+# RELEASE_STORE_PASSWORD=android
+# RELEASE_KEY_ALIAS=androidkey
+# RELEASE_KEY_PASSWORD=android
+
+# Puregram / HisnGuard Cloudflare Worker URL (Optional - defaults to public gateway)
+CLOUDFLARE_URL=https://your-guard-api.workers.dev
+
+# Puregram Central Guard Gateway Shared Secret (Optional - for custom Cloudflare Worker guard)
+PUREGRAM_SHARED_SECRET=your_secret_token
