@@ -1851,4 +1851,30 @@ public class PushListenerController {
             return hasServices;
         }
     }
+
+    public final static class FossPushListenerServiceProvider implements IPushListenerServiceProvider {
+        public final static FossPushListenerServiceProvider INSTANCE = new FossPushListenerServiceProvider();
+
+        private FossPushListenerServiceProvider() {}
+
+        @Override
+        public String getLogTitle() {
+            return "FOSS Keep-Alive";
+        }
+
+        @Override
+        public int getPushType() {
+            return PUSH_TYPE_FIREBASE;
+        }
+
+        @Override
+        public void onRequestPushToken() {
+            // No-op in FOSS keep-alive mode; avoids binding to Firebase.
+        }
+
+        @Override
+        public boolean hasServices() {
+            return false;
+        }
+    }
 }

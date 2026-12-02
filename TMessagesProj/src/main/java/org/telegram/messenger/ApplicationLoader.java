@@ -114,6 +114,9 @@ public class ApplicationLoader extends Application {
     }
 
     protected PushListenerController.IPushListenerServiceProvider onCreatePushProvider() {
+        if (HisnPushConfig.CURRENT_MODE == HisnPushConfig.PushMode.FOSS_KEEP_ALIVE) {
+            return PushListenerController.FossPushListenerServiceProvider.INSTANCE;
+        }
         return PushListenerController.GooglePushListenerServiceProvider.INSTANCE;
     }
 
@@ -246,6 +249,7 @@ public class ApplicationLoader extends Application {
 
         SharedConfig.loadConfig();
         SharedPrefsHelper.init(applicationContext);
+        HisnPushConfig.migrateLegacyUsersIfNeeded();
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
@@ -365,22 +369,39 @@ public class ApplicationLoader extends Application {
         NotificationCenter.sanitize();
     });
 
-    public static void startPushService() {
-        SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
-        boolean enabled;
-        if (preferences.contains("pushService")) {
-            enabled = preferences.getBoolean("pushService", true);
-        } else {
-            enabled = MessagesController.getMainSettings(UserConfig.selectedAccount).getBoolean("keepAliveService", false);
-        }
-        if (enabled) {
-            try {
-                applicationContext.startService(new Intent(applicationContext, NotificationsService.class));
-            } catch (Throwable ignore) {
+    private static volatile boolean pendingPushServiceStart = false;
 
+    public static void markPushServicePending() {
+        pendingPushServiceStart = true;
+    }
+
+    public static synchronized void retryPendingPushServiceIfNeeded() {
+        if (pendingPushServiceStart && HisnPushConfig.isKeepAliveEnabled()) {
+            startPushService();
+        }
+    }
+
+    public static synchronized void startPushService() {
+        if (applicationContext == null) {
+            return;
+        }
+        if (HisnPushConfig.isKeepAliveEnabled()) {
+            try {
+                androidx.core.content.ContextCompat.startForegroundService(applicationContext, new Intent(applicationContext, NotificationsService.class));
+                pendingPushServiceStart = false;
+            } catch (IllegalStateException | SecurityException e) {
+                FileLog.e(e);
+                pendingPushServiceStart = true;
+            } catch (Throwable e) {
+                FileLog.e(e);
             }
         } else {
-            applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
+            pendingPushServiceStart = false;
+            try {
+                applicationContext.stopService(new Intent(applicationContext, NotificationsService.class));
+            } catch (Throwable e) {
+                FileLog.e(e);
+            }
         }
     }
 

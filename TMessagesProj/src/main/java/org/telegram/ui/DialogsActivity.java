@@ -33,6 +33,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+
+import org.telegram.messenger.BatteryOptimizationHelper;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -7091,6 +7093,23 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                             }
                         } else {
                             askForPermissons(true);
+                        }
+                    } else {
+                        Activity currentActivity = getParentActivity();
+                        if (currentActivity != null && !currentActivity.isFinishing() && !currentActivity.isDestroyed() && !isPaused
+                                && BatteryOptimizationHelper.shouldShowOneTimePrompt(currentActivity)) {
+                            AlertDialog.Builder builder = new AlertDialog.Builder(currentActivity);
+                            builder.setTitle(getString(R.string.HisnBatteryOptDialogTitle));
+                            builder.setMessage(getString(R.string.HisnBatteryOptDialogMessage));
+                            builder.setPositiveButton(getString(R.string.HisnBatteryOptAllowNow), (dialog, which) -> {
+                                if (getParentActivity() != null) {
+                                    BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(getParentActivity());
+                                }
+                            });
+                            builder.setNegativeButton(getString(R.string.HisnBatteryOptLater), null);
+                            if (showDialog(builder.create()) != null) {
+                                BatteryOptimizationHelper.markPromptShown();
+                            }
                         }
                     }
                 }, afterSignup && (hasNotContactsPermission || hasNotNotificationsPermission) ? 4000 : 0);

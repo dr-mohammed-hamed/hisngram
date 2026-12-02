@@ -1245,4 +1245,13 @@
     <string name="RemindDayYearAt">\'ذكّرني بتاريخ\' d MMM yyyy \'عند\' HH:mm</string>
     <string name="AppIconAquaClassic">بحر كلاسيكي</string>
     <string name="AppIconAquaPure">بحر بيور</string>
+    <string name="HisnKeepAliveNotificationTitle">خدمة الإشعارات في الخلفية</string>
+    <string name="HisnKeepAliveNotificationText">إبقاء الاتصال نشطاً لضمان وصول الرسائل فورياً</string>
+    <string name="HisnBatteryOptTitle">تحسين البطارية</string>
+    <string name="HisnBatteryOptUnrestricted">غير مقيد</string>
+    <string name="HisnBatteryOptRestricted">مقيد (اضغط للإصلاح)</string>
+    <string name="HisnBatteryOptDialogTitle">ضمان وصول الإشعارات</string>
+    <string name="HisnBatteryOptDialogMessage">لضمان وصول الرسائل والمكالمات فوراً دون تأخير، يرجى استثناء حِصن جرام من قيود توفير البطارية في الخلفية.</string>
+    <string name="HisnBatteryOptAllowNow">السماح الآن</string>
+    <string name="HisnBatteryOptLater">لاحقاً</string>
 </resources>

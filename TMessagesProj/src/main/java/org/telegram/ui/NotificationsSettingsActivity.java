@@ -33,6 +33,9 @@ import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.messenger.BatteryOptimizationHelper;
+import org.telegram.messenger.HisnPushConfig;
+
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.ChatObject;
@@ -103,6 +106,7 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
 
     private int notificationsServiceRow;
     private int notificationsServiceConnectionRow;
+    private int batteryOptimizationRow;
 
     private int notificationsSectionRow;
     @Keep
@@ -215,6 +219,11 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
         otherSectionRow = rowCount++;
         notificationsServiceRow = rowCount++;
         notificationsServiceConnectionRow = rowCount++;
+        if (Build.VERSION.SDK_INT >= 23) {
+            batteryOptimizationRow = rowCount++;
+        } else {
+            batteryOptimizationRow = -1;
+        }
         androidAutoAlertRow = -1;
         repeatRow = rowCount++;
         resetSection2Row = rowCount++;
@@ -726,15 +735,12 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 editor.commit();
                 getNotificationsController().updateBadge();
             } else if (position == notificationsServiceConnectionRow) {
-                SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                enabled = preferences.getBoolean("pushConnection", getMessagesController().backgroundConnection);
-                SharedPreferences.Editor editor = preferences.edit();
-                editor.putBoolean("pushConnection", !enabled);
-                editor.commit();
-                if (!enabled) {
-                    ConnectionsManager.getInstance(currentAccount).setPushConnectionEnabled(true);
-                } else {
-                    ConnectionsManager.getInstance(currentAccount).setPushConnectionEnabled(false);
+                enabled = HisnPushConfig.isBackgroundConnectionEnabled();
+                boolean nextEnabled = !enabled;
+                HisnPushConfig.setBackgroundConnectionEnabled(nextEnabled);
+                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                    MessagesController.getInstance(a).backgroundConnection = nextEnabled;
+                    ConnectionsManager.getInstance(a).setPushConnectionEnabled(nextEnabled);
                 }
             } else if (position == accountsAllRow) {
                 SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
@@ -755,12 +761,16 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                     }
                 }
             } else if (position == notificationsServiceRow) {
-                SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                enabled = preferences.getBoolean("pushService", getMessagesController().keepAliveService);
-                SharedPreferences.Editor editor = preferences.edit();
-                editor.putBoolean("pushService", !enabled);
-                editor.commit();
+                enabled = HisnPushConfig.isKeepAliveEnabled();
+                boolean nextEnabled = !enabled;
+                HisnPushConfig.setKeepAliveEnabled(nextEnabled);
+                for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+                    MessagesController.getInstance(a).keepAliveService = nextEnabled;
+                }
                 ApplicationLoader.startPushService();
+            } else if (position == batteryOptimizationRow) {
+                BatteryOptimizationHelper.requestIgnoreBatteryOptimizations(getParentActivity());
+                return;
             } else if (position == callsVibrateRow) {
                 if (getParentActivity() == null) {
                     return;
@@ -1018,9 +1028,9 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                     } else if (position == androidAutoAlertRow) {
                         checkCell.setTextAndCheck("Android Auto", preferences.getBoolean("EnableAutoNotifications", false), true);
                     } else if (position == notificationsServiceRow) {
-                        checkCell.setTextAndValueAndCheck(getString("NotificationsService", R.string.NotificationsService), getString("NotificationsServiceInfo", R.string.NotificationsServiceInfo), preferences.getBoolean("pushService", getMessagesController().keepAliveService), true, true);
+                        checkCell.setTextAndValueAndCheck(getString("NotificationsService", R.string.NotificationsService), getString("NotificationsServiceInfo", R.string.NotificationsServiceInfo), HisnPushConfig.isKeepAliveEnabled(), true, true);
                     } else if (position == notificationsServiceConnectionRow) {
-                        checkCell.setTextAndValueAndCheck(getString("NotificationsServiceConnection", R.string.NotificationsServiceConnection), getString("NotificationsServiceConnectionInfo", R.string.NotificationsServiceConnectionInfo), preferences.getBoolean("pushConnection", getMessagesController().backgroundConnection), true, true);
+                        checkCell.setTextAndValueAndCheck(getString("NotificationsServiceConnection", R.string.NotificationsServiceConnection), getString("NotificationsServiceConnectionInfo", R.string.NotificationsServiceConnectionInfo), HisnPushConfig.isBackgroundConnectionEnabled(), true, true);
                     } else if (position == badgeNumberShowRow) {
                         checkCell.setTextAndCheck(getString("BadgeNumberShow", R.string.BadgeNumberShow), getNotificationsController().showBadgeNumber, true);
                     } else if (position == badgeNumberMutedRow) {
@@ -1180,6 +1190,13 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                         }
                         textCell.setTextAndValue(getString("RepeatNotifications", R.string.RepeatNotifications), value, updateRepeatNotifications, false);
                         updateRepeatNotifications = false;
+                    } else if (position == batteryOptimizationRow) {
+                        Context ctx = getParentActivity() != null ? getParentActivity() : ApplicationLoader.applicationContext;
+                        boolean ignoring = BatteryOptimizationHelper.isIgnoringBatteryOptimizations(ctx);
+                        String status = ignoring
+                                ? getString(R.string.HisnBatteryOptUnrestricted)
+                                : getString(R.string.HisnBatteryOptRestricted);
+                        textCell.setTextAndValue(getString(R.string.HisnBatteryOptTitle), status, false, true);
                     }
                     break;
                 }

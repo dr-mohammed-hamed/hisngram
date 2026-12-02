@@ -11632,4 +11632,13 @@
     <string name="NoPaidMessagesTokenUsed">un1 used your QR code and can message you for free</string>
     <string name="NoPaidMessagesTokenUsedOut">You used the QR code of un1 and can message them for free</string>
     <string name="NoPaidMessagesTokenImported">You can now message **%1$s** for free.</string>
+    <string name="HisnKeepAliveNotificationTitle">Background Notification Service</string>
+    <string name="HisnKeepAliveNotificationText">Keeping connection active for instant messages</string>
+    <string name="HisnBatteryOptTitle">Battery Optimization</string>
+    <string name="HisnBatteryOptUnrestricted">Unrestricted</string>
+    <string name="HisnBatteryOptRestricted">Restricted (Tap to fix)</string>
+    <string name="HisnBatteryOptDialogTitle">Reliable Notifications</string>
+    <string name="HisnBatteryOptDialogMessage">To receive messages and calls instantly without delay, please allow HisnGram to run unrestricted in the background.</string>
+    <string name="HisnBatteryOptAllowNow">Allow Now</string>
+    <string name="HisnBatteryOptLater">Later</string>
 </resources>

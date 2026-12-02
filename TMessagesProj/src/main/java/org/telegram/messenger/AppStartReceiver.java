@@ -15,14 +15,21 @@ import android.content.Intent;
 public class AppStartReceiver extends BroadcastReceiver {
 
     public void onReceive(Context context, Intent intent) {
-        if (intent != null && Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
+        if (intent != null && (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()) || "org.telegram.start".equals(intent.getAction()))) {
+            final PendingResult pendingResult = goAsync();
             AndroidUtilities.runOnUIThread(() -> {
-                SharedConfig.loadConfig();
-                if (SharedConfig.passcodeHash.length() > 0) {
-                    SharedConfig.appLocked = true;
-                    SharedConfig.saveConfig();
+                try {
+                    SharedConfig.loadConfig();
+                    if (SharedConfig.passcodeHash.length() > 0) {
+                        SharedConfig.appLocked = true;
+                        SharedConfig.saveConfig();
+                    }
+                    if (HisnPushConfig.isKeepAliveEnabled()) {
+                        ApplicationLoader.startPushService();
+                    }
+                } finally {
+                    pendingResult.finish();
                 }
-                ApplicationLoader.startPushService();
             });
         }
     }
