@@ -6,6 +6,7 @@ import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
@@ -14,12 +15,14 @@ import android.os.PowerManager;
 import android.provider.Settings;
 
 /**
- * Play-Store-ready helper for checking and requesting battery optimization exemption.
- * Automatically falls back to the general battery optimization settings screen if
- * {@code REQUEST_IGNORE_BATTERY_OPTIMIZATIONS} is not declared in the manifest.
+ * Helper for checking and requesting battery optimization exemption.
+ * {@code REQUEST_IGNORE_BATTERY_OPTIMIZATIONS} is declared for direct distribution,
+ * while retaining automatic fallback to the general battery optimization settings
+ * screen if the permission is unavailable or the direct intent cannot be handled.
  */
 public final class BatteryOptimizationHelper {
 
+    private static final String PREFS_NAME = "Notifications";
     private static final String KEY_PROMPT_SHOWN = "hisn_battery_opt_prompt_shown";
     private static volatile Boolean cachedHasRequestIgnorePermission;
 
@@ -73,14 +76,30 @@ public final class BatteryOptimizationHelper {
         if (!HisnPushConfig.isKeepAliveEnabled() || isIgnoringBatteryOptimizations(context)) {
             return false;
         }
-        return !MessagesController.getGlobalNotificationsSettings().getBoolean(KEY_PROMPT_SHOWN, false);
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) {
+            return false;
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        return prefs != null && !prefs.getBoolean(KEY_PROMPT_SHOWN, false);
     }
 
     public static void markPromptShown() {
-        MessagesController.getGlobalNotificationsSettings()
-                .edit()
-                .putBoolean(KEY_PROMPT_SHOWN, true)
-                .apply();
+        markPromptShown(ApplicationLoader.applicationContext);
+    }
+
+    public static void markPromptShown(Context context) {
+        if (context == null) {
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        if (appContext == null) {
+            return;
+        }
+        SharedPreferences prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        if (prefs != null) {
+            prefs.edit().putBoolean(KEY_PROMPT_SHOWN, true).apply();
+        }
     }
 
     private static boolean hasRequestIgnorePermission(Context context, String pkg) {

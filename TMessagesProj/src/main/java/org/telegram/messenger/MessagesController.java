@@ -547,8 +547,8 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean blockedCountry;
     public boolean preloadFeaturedStickers;
     public String youtubePipType;
-    public boolean keepAliveService = HisnPushConfig.isKeepAliveEnabled();
-    public boolean backgroundConnection = HisnPushConfig.isBackgroundConnectionEnabled();
+    public boolean keepAliveService;
+    public boolean backgroundConnection;
     public float animatedEmojisZoom;
     public boolean filtersEnabled;
     public boolean getfileExperimentalParams;
@@ -2996,7 +2996,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 case "background_connection": {
                     if (value.value instanceof TLRPC.TL_jsonBool) {
                         TLRPC.TL_jsonBool bool = (TLRPC.TL_jsonBool) value.value;
-                        if (HisnPushConfig.isFossPushMode() && !bool.value) {
+                        if (HisnPushConfig.isFossPushMode()) {
                             break;
                         }
                         if (bool.value != backgroundConnection) {
@@ -3012,7 +3012,7 @@ public class MessagesController extends BaseController implements NotificationCe
                 case "keep_alive_service": {
                     if (value.value instanceof TLRPC.TL_jsonBool) {
                         TLRPC.TL_jsonBool bool = (TLRPC.TL_jsonBool) value.value;
-                        if (HisnPushConfig.isFossPushMode() && !bool.value) {
+                        if (HisnPushConfig.isFossPushMode()) {
                             break;
                         }
                         if (bool.value != keepAliveService) {

@@ -739,8 +739,10 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 boolean nextEnabled = !enabled;
                 HisnPushConfig.setBackgroundConnectionEnabled(nextEnabled);
                 for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                    MessagesController.getInstance(a).backgroundConnection = nextEnabled;
-                    ConnectionsManager.getInstance(a).setPushConnectionEnabled(nextEnabled);
+                    if (UserConfig.getInstance(a).isClientActivated()) {
+                        MessagesController.getInstance(a).backgroundConnection = nextEnabled;
+                        ConnectionsManager.getInstance(a).setPushConnectionEnabled(nextEnabled);
+                    }
                 }
             } else if (position == accountsAllRow) {
                 SharedPreferences preferences = MessagesController.getGlobalNotificationsSettings();
@@ -765,7 +767,9 @@ public class NotificationsSettingsActivity extends BaseFragment implements Notif
                 boolean nextEnabled = !enabled;
                 HisnPushConfig.setKeepAliveEnabled(nextEnabled);
                 for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-                    MessagesController.getInstance(a).keepAliveService = nextEnabled;
+                    if (UserConfig.getInstance(a).isClientActivated()) {
+                        MessagesController.getInstance(a).keepAliveService = nextEnabled;
+                    }
                 }
                 ApplicationLoader.startPushService();
             } else if (position == batteryOptimizationRow) {

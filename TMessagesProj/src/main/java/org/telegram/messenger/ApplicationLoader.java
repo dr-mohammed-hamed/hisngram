@@ -60,6 +60,10 @@ public class ApplicationLoader extends Application {
 
     private static ConnectivityManager connectivityManager;
     private static volatile boolean applicationInited = false;
+
+    public static boolean isApplicationInited() {
+        return applicationInited;
+    }
     private static volatile  ConnectivityManager.NetworkCallback networkCallback;
     private static long lastNetworkCheckTypeTime;
     private static int lastKnownNetworkType = -1;
@@ -326,6 +330,7 @@ public class ApplicationLoader extends Application {
         if (applicationContext == null) {
             applicationContext = getApplicationContext();
         }
+        HisnPushConfig.init(applicationContext);
 
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
 

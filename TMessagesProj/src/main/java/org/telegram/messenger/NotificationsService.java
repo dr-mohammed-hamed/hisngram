@@ -38,13 +38,19 @@ public class NotificationsService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        promoteToForeground();
-        return START_STICKY;
+        if (!foregroundStarted) {
+            promoteToForeground();
+        }
+        return foregroundStarted ? START_STICKY : START_NOT_STICKY;
     }
 
     @Override
     public IBinder onBind(Intent intent) {
         return null;
+    }
+
+    private String resolveString(int resId) {
+        return ApplicationLoader.isApplicationInited() ? LocaleController.getString(resId) : getString(resId);
     }
 
     private void promoteToForeground() {
@@ -54,7 +60,7 @@ public class NotificationsService extends Service {
                 if (manager != null && manager.getNotificationChannel(CHANNEL_ID) == null) {
                     NotificationChannel channel = new NotificationChannel(
                             CHANNEL_ID,
-                            LocaleController.getString(R.string.HisnKeepAliveNotificationTitle),
+                            resolveString(R.string.HisnKeepAliveNotificationTitle),
                             NotificationManager.IMPORTANCE_MIN
                     );
                     channel.setShowBadge(false);
@@ -75,8 +81,8 @@ public class NotificationsService extends Service {
 
             Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
                     .setSmallIcon(R.drawable.notification)
-                    .setContentTitle(LocaleController.getString(R.string.HisnKeepAliveNotificationTitle))
-                    .setContentText(LocaleController.getString(R.string.HisnKeepAliveNotificationText))
+                    .setContentTitle(resolveString(R.string.HisnKeepAliveNotificationTitle))
+                    .setContentText(resolveString(R.string.HisnKeepAliveNotificationText))
                     .setOngoing(true)
                     .setSilent(true)
                     .setPriority(NotificationCompat.PRIORITY_MIN)
