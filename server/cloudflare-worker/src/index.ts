@@ -113,20 +113,26 @@ export default {
         }
 
         const channelIdStr = String(payload.channelId).trim();
+        const numericChannelId = Number(channelIdStr);
+        if (!/^-?\d+$/.test(channelIdStr) || !Number.isSafeInteger(numericChannelId)) {
+          return jsonResponse({ error: "Invalid parameter: channelId must be a safe integer" }, 400);
+        }
 
         // 2a. Check D1 Centralized Cache (Permanent Cache unless forceRescan is requested)
-        const cachedRow = await env.DB.prepare(
-          "SELECT verdict, reason, confidence, details, scanned_at FROM ChannelVerdicts WHERE channel_id = ?"
-        ).bind(channelIdStr).first<{
+        type CachedVerdictRow = {
           verdict: string;
           reason: string;
           confidence: number;
           details: string;
           scanned_at: number;
-        }>();
+        };
+        const cachedRow = await env.DB.prepare(
+          "SELECT verdict, reason, confidence, details, scanned_at FROM ChannelVerdicts WHERE channel_id = ?"
+        ).bind(channelIdStr).first<CachedVerdictRow>();
 
         if (cachedRow && !payload.forceRescan) {
-          const isBanned = cachedRow.verdict.toLowerCase() === "blocked";
+          const verdictLower = cachedRow.verdict.toLowerCase();
+          const isBanned = verdictLower === "blocked" || verdictLower === "review";
           const cachedVerdict: ScanVerdict = {
             shouldBan: isBanned,
             reason: cachedRow.reason || "",
@@ -245,32 +251,31 @@ export default {
 
           // Sync with legacy channels table for backward compatibility
           try {
-            const numericId = parseInt(channelIdStr, 10);
-            if (!isNaN(numericId)) {
-              await env.DB.prepare(`
-                INSERT INTO channels (
-                  channel_id, username, status, ban_reason, confidence_score, evidence_summary, reviewed_by, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(channel_id) DO UPDATE SET
-                  username = excluded.username,
-                  status = excluded.status,
-                  ban_reason = excluded.ban_reason,
-                  confidence_score = excluded.confidence_score,
-                  evidence_summary = excluded.evidence_summary,
-                  reviewed_by = excluded.reviewed_by,
-                  updated_at = excluded.updated_at
-              `).bind(
-                numericId,
-                payload.username || "",
-                verdictStatus,
-                finalVerdict.reason || "",
-                finalVerdict.confidence,
-                finalVerdict.details || "",
-                providerUsed,
-                now
-              ).run();
-            }
-          } catch (ignored) {}
+            await env.DB.prepare(`
+              INSERT INTO channels (
+                channel_id, username, status, ban_reason, confidence_score, evidence_summary, reviewed_by, updated_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+              ON CONFLICT(channel_id) DO UPDATE SET
+                username = excluded.username,
+                status = excluded.status,
+                ban_reason = excluded.ban_reason,
+                confidence_score = excluded.confidence_score,
+                evidence_summary = excluded.evidence_summary,
+                reviewed_by = excluded.reviewed_by,
+                updated_at = excluded.updated_at
+            `).bind(
+              numericChannelId,
+              payload.username || "",
+              verdictStatus,
+              finalVerdict.reason || "",
+              finalVerdict.confidence,
+              finalVerdict.details || "",
+              providerUsed,
+              now
+            ).run();
+          } catch (syncErr: any) {
+            console.error(`[D1 Sync Warning] Failed to sync channels table for ${channelIdStr}: ${syncErr?.message || syncErr}`);
+          }
 
           return jsonResponse({
             success: true,
@@ -307,9 +312,10 @@ export default {
       const singleMatch = pathname.match(/^\/channels\/(-?\d+)$/);
       if (singleMatch && request.method === "GET") {
         const canonicalId = singleMatch[1];
+        const numericCanonical = Number(canonicalId);
         const row = await env.DB.prepare(
           "SELECT status, ban_reason FROM channels WHERE channel_id = ?"
-        ).bind(canonicalId).first<{ status: string; ban_reason: string }>();
+        ).bind(Number.isSafeInteger(numericCanonical) ? numericCanonical : canonicalId).first<{ status: string; ban_reason: string }>();
 
         if (row) {
           return jsonResponse({
@@ -323,7 +329,7 @@ export default {
       // 3b. GET /channels — Bulk rules sync
       if (pathname === "/channels" && request.method === "GET") {
         const { results } = await env.DB.prepare(
-          "SELECT channel_id, username, status FROM channels"
+          "SELECT channel_id, username, status FROM channels ORDER BY updated_at ASC"
         ).all();
 
         return jsonResponse(results || []);

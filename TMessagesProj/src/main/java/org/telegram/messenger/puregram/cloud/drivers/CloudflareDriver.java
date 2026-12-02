@@ -73,7 +73,10 @@ public class CloudflareDriver implements ICloudStorageDriver {
             if (callback != null) callback.onError("بيانات القناة أو الفحص غير صالحة.");
             return;
         }
-        long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        long channelId = ChannelAccessGate.canonicalIdForChat(chat);
+        if (channelId == 0) {
+            channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        }
         String username = chat.username != null ? chat.username : "";
         saveScanResult(channelId, username, result, callback);
     }

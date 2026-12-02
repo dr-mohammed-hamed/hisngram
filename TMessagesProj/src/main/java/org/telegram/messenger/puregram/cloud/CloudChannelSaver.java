@@ -61,7 +61,10 @@ public class CloudChannelSaver {
         // poisoning class), so it is fail-closed REVIEW too. isBanned()
         // (shouldBan && conf>=80) stays for UI badges; the cache decision here is the
         // strict one: allowed = !shouldBan.
-        long channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        long channelId = ChannelAccessGate.canonicalIdForChat(chat);
+        if (channelId == 0) {
+            channelId = ChannelAccessGate.toCanonicalId(chat.id, ChatObject.isChannel(chat));
+        }
         if (result.isFailClosedReview()) {
             ContentGuardManager.getInstance().markReview(channelId, chat.username);
         } else {

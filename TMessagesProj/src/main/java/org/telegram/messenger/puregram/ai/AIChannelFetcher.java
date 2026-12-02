@@ -136,7 +136,8 @@ public final class AIChannelFetcher {
 
     private static void processRawMessages(TLRPC.Chat chat, TLRPC.messages_Messages res, AIProgressCallback progressCallback, FetchCallback callback) {
         try {
-            ChannelScanData data = new ChannelScanData(chat.id);
+            long canonicalChannelId = ChannelAccessGate.canonicalIdForChat(chat);
+            ChannelScanData data = new ChannelScanData(canonicalChannelId != 0 ? canonicalChannelId : chat.id);
             data.forceRescan = true;
             data.channelTitle = chat.title != null ? chat.title : "";
             data.channelUsername = chat.username != null ? chat.username : "";

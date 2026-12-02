@@ -50,7 +50,10 @@ public final class PuregramScanUIHelper {
         final TLRPC.Chat targetChat = ChannelAccessGate.resolveEffectiveChat(chat);
         if (targetChat == null) return;
 
-        final long canonicalId = PuregramBridge.toCanonicalDialogId(targetChat.id, org.telegram.messenger.ChatObject.isChannel(targetChat));
+        final long resolvedCanonicalId = ChannelAccessGate.canonicalIdForChat(targetChat);
+        final long canonicalId = resolvedCanonicalId != 0
+                ? resolvedCanonicalId
+                : PuregramBridge.toCanonicalDialogId(targetChat.id, org.telegram.messenger.ChatObject.isChannel(targetChat));
         if (TelegramNativeGuardHelper.isNativeViolation(targetChat)) {
             PuregramLog.d("SCAN_START", "Channel has Telegram Native Violation: canonicalId=" + canonicalId + ", skipping AI scan.");
             ChannelScanResult nativeResult = TelegramNativeGuardHelper.buildNativeBanResult(targetChat);

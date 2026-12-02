@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 public final class ContentGuardManager {
 
@@ -38,7 +39,7 @@ public final class ContentGuardManager {
     /** Minimum gap between cloud re-sync attempts. */
     private static final long PERIODIC_SYNC_INTERVAL_MS = 15 * 60 * 1000;
 
-    private volatile long lastSyncAttemptMs = 0L;
+    private final AtomicLong lastSyncAttemptMs = new AtomicLong(0L);
 
     // Per-channel bypass deadlines (epoch ms). Replaces the old ThreadLocal bypassMode which
     // leaked across channels on shared threads: a scan of channel A must not unblock channel B.
@@ -75,10 +76,13 @@ public final class ContentGuardManager {
      */
     public void schedulePeriodicSync() {
         long now = System.currentTimeMillis();
-        if (lastSyncAttemptMs != 0 && now - lastSyncAttemptMs < PERIODIC_SYNC_INTERVAL_MS) {
+        long prev = lastSyncAttemptMs.get();
+        if (prev != 0 && now - prev < PERIODIC_SYNC_INTERVAL_MS) {
             return;
         }
-        lastSyncAttemptMs = now;
+        if (!lastSyncAttemptMs.compareAndSet(prev, now)) {
+            return;
+        }
         diskExecutor.execute(() -> {
             try {
                 CloudChannelSaver.syncAllRules(new CloudBulkSyncCallback() {
@@ -279,8 +283,8 @@ public final class ContentGuardManager {
     }
 
     public void updateCacheAfterScan(long channelId, String username, boolean allowed) {
-        accessCache.put(channelId, allowed);
         verdictTimestamp.put(channelId, System.currentTimeMillis());
+        accessCache.put(channelId, allowed);
         // Fresh non-review verdict wins over any prior REVIEW flag (cloud-wins).
         reviewFlags.remove(channelId);
         if (username != null && !username.isEmpty()) {
@@ -337,14 +341,10 @@ public final class ContentGuardManager {
             for (Long id : idRules.keySet()) {
                 if (id != null) {
                     reviewFlags.remove(id);
-                }
-            }
-            accessCache.putAll(idRules);
-            for (Long id : idRules.keySet()) {
-                if (id != null) {
                     verdictTimestamp.put(id, now);
                 }
             }
+            accessCache.putAll(idRules);
         }
         if (userRules != null && !userRules.isEmpty()) {
             for (String u : userRules.keySet()) {
@@ -415,6 +415,9 @@ public final class ContentGuardManager {
             if (ts == null) {
                 return "غير محدد";
             }
+            if (VERDICT_TTL_MS == Long.MAX_VALUE || ts > Long.MAX_VALUE - VERDICT_TTL_MS) {
+                return "دائم";
+            }
             long validUntil = ts + VERDICT_TTL_MS;
             java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat(
                     "yyyy-MM-dd", java.util.Locale.getDefault());
@@ -434,7 +437,14 @@ public final class ContentGuardManager {
      * the channel as UNKNOWN / SYNCING (fail-closed), never as implicitly allowed.
      */
     public boolean isVerdictFresh(long canonicalId) {
-        return accessCache.containsKey(canonicalId);
+        if (!accessCache.containsKey(canonicalId)) {
+            return false;
+        }
+        Long ts = verdictTimestamp.get(canonicalId);
+        if (ts == null) {
+            return false;
+        }
+        return VERDICT_TTL_MS == Long.MAX_VALUE || (System.currentTimeMillis() - ts) <= VERDICT_TTL_MS;
     }
 
     private void notifyVerdictChanged(long canonicalId, boolean allowed) {
@@ -484,12 +494,11 @@ public final class ContentGuardManager {
                             long id = Long.parseLong(key.substring(3));
                             if ((Boolean) val) {
                                 Long ts = tsMap.get(id);
-                                if (ts == null) {
-                                    ts = now;
+                                if (ts != null && (VERDICT_TTL_MS == Long.MAX_VALUE || now - ts <= VERDICT_TTL_MS)) {
+                                    reviewFlags.put(id, true);
+                                    accessCache.put(id, false);
+                                    verdictTimestamp.put(id, ts);
                                 }
-                                reviewFlags.put(id, true);
-                                accessCache.put(id, false);
-                                verdictTimestamp.put(id, ts);
                             }
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("id_")) {
@@ -499,13 +508,12 @@ public final class ContentGuardManager {
                             // window. Missing timestamp (legacy entry) or expired one stays
                             // UNKNOWN so the gate re-queries instead of trusting stale data.
                             Long ts = tsMap.get(id);
-                            if (ts == null) {
-                                ts = now;
+                            if (ts != null && (VERDICT_TTL_MS == Long.MAX_VALUE || now - ts <= VERDICT_TTL_MS)) {
+                                if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
+                                    accessCache.put(id, allowed);
+                                }
+                                verdictTimestamp.put(id, ts);
                             }
-                            if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
-                                accessCache.put(id, allowed);
-                            }
-                            verdictTimestamp.put(id, ts);
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("user_")) {
                         usernameAccessCache.put(key.substring(5).toLowerCase(), allowed);
@@ -607,6 +615,13 @@ public final class ContentGuardManager {
                         try {
                             long id = Long.parseLong(key.substring(3));
                             if (!accessCache.containsKey(id)) {
+                                editor.remove(key);
+                            }
+                        } catch (Exception ignored) {}
+                    } else if (key.startsWith("user_")) {
+                        try {
+                            String u = key.substring(5).toLowerCase();
+                            if (!usernameAccessCache.containsKey(u)) {
                                 editor.remove(key);
                             }
                         } catch (Exception ignored) {}
