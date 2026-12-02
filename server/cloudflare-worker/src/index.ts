@@ -372,6 +372,29 @@ export default {
           updatedAt
         ).run();
 
+        // Keep ChannelVerdicts synchronized so /inspect cache reflects manual/legacy updates
+        const mappedVerdict = status === "allowed" ? "allowed" : (status === "review" ? "review" : "blocked");
+        await env.DB.prepare(`
+          INSERT INTO ChannelVerdicts (
+            channel_id, username, verdict, reason, confidence, details, scanned_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT(channel_id) DO UPDATE SET
+            username = excluded.username,
+            verdict = excluded.verdict,
+            reason = excluded.reason,
+            confidence = excluded.confidence,
+            details = excluded.details,
+            scanned_at = excluded.scanned_at
+        `).bind(
+          String(channelId),
+          username,
+          mappedVerdict,
+          banReason,
+          Math.round(confidence),
+          evidence,
+          updatedAt
+        ).run();
+
         return jsonResponse({ success: true, channel_id: channelId, status });
       }
 
