@@ -1,5 +1,6 @@
 .idea/
 .gradle/
+.ci-secrets/
 build/
 obj/
 *.iml
@@ -21,6 +22,8 @@ buildSrc/.kotlin/
 *puregram*.keystore
 *.jks
 *.apk
+*-firebase-adminsdk-*.json
+puregram-firebase-*.json
 .wrangler/
 .dev.vars
 hs_err_*.log
