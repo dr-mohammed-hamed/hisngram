@@ -27,8 +27,23 @@ export interface D1ExecResult {
   duration: number;
 }
 
+export interface KVNamespace {
+  get(key: string, type?: "text"): Promise<string | null>;
+  getWithMetadata<Metadata = unknown>(
+    key: string,
+    type?: "text"
+  ): Promise<{ value: string | null; metadata: Metadata | null }>;
+  put(
+    key: string,
+    value: string,
+    options?: { expirationTtl?: number; metadata?: Record<string, unknown> }
+  ): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
 export interface Env {
   DB: D1Database;
+  CHANNELS_CACHE_KV?: KVNamespace;
   APP_SHARED_SECRET?: string;
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;

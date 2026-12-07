@@ -24,3 +24,6 @@ CREATE TABLE IF NOT EXISTS channels (
 );
 
 CREATE INDEX IF NOT EXISTS idx_channels_username ON channels(username);
+
+CREATE INDEX IF NOT EXISTS idx_channels_updated_at_covering
+  ON channels(updated_at, channel_id, username, status);

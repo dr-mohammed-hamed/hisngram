@@ -24,6 +24,7 @@ public final class PuregramConfig {
 
     private static final String KEY_CLOUDFLARE_MIGRATED = "cf_migrated_v1";
     private static final String KEY_GROQ_MIGRATED = "groq_migrated_v1";
+    private static final String KEY_LAST_CHANNELS_SYNC_CURSOR = "last_channels_sync_cursor";
 
     private PuregramConfig() {
         Context context = ApplicationLoader.applicationContext;
@@ -270,5 +271,15 @@ public final class PuregramConfig {
             return true;
         }
         return false;
+    }
+
+    public long getLastChannelsSyncCursor() {
+        return prefs.getLong(KEY_LAST_CHANNELS_SYNC_CURSOR, 0L);
+    }
+
+    public void setLastChannelsSyncCursor(long cursorMs) {
+        if (cursorMs >= 0L) {
+            prefs.edit().putLong(KEY_LAST_CHANNELS_SYNC_CURSOR, cursorMs).apply();
+        }
     }
 }

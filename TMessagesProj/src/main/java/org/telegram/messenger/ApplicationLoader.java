@@ -118,7 +118,7 @@ public class ApplicationLoader extends Application {
     }
 
     protected PushListenerController.IPushListenerServiceProvider onCreatePushProvider() {
-        if (HisnPushConfig.CURRENT_MODE == HisnPushConfig.PushMode.FOSS_KEEP_ALIVE) {
+        if (HisnPushConfig.isEffectiveFossPushMode()) {
             return PushListenerController.FossPushListenerServiceProvider.INSTANCE;
         }
         return PushListenerController.GooglePushListenerServiceProvider.INSTANCE;
@@ -254,6 +254,7 @@ public class ApplicationLoader extends Application {
         SharedConfig.loadConfig();
         SharedPrefsHelper.init(applicationContext);
         HisnPushConfig.migrateLegacyUsersIfNeeded();
+        HisnPushConfig.migrateToFcmWebPushIfNeeded(applicationContext);
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) { //TODO improve account
             UserConfig.getInstance(a).loadConfig();
             MessagesController.getInstance(a);
@@ -331,6 +332,7 @@ public class ApplicationLoader extends Application {
             applicationContext = getApplicationContext();
         }
         HisnPushConfig.init(applicationContext);
+        HisnPushConfig.migrateToFcmWebPushIfNeeded(applicationContext);
 
         NativeLoader.initNativeLibs(ApplicationLoader.applicationContext);
 

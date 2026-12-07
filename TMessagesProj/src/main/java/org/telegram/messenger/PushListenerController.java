@@ -18,6 +18,8 @@ import com.google.firebase.messaging.FirebaseMessaging;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.telegram.messenger.puregram.push.PuregramWebPushManager;
+import org.telegram.messenger.puregram.push.WebPushCryptoManager;
 import org.telegram.messenger.voip.VoIPGroupNotification;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
@@ -34,11 +36,13 @@ import java.util.concurrent.CountDownLatch;
 @Keep
 public class PushListenerController {
     public static final int PUSH_TYPE_FIREBASE = 2,
+        PUSH_TYPE_WEBPUSH = 10,
         PUSH_TYPE_HUAWEI = 13;
 
     @Retention(RetentionPolicy.SOURCE)
     @IntDef({
             PUSH_TYPE_FIREBASE,
+            PUSH_TYPE_WEBPUSH,
             PUSH_TYPE_HUAWEI
     })
     public @interface PushType {}
@@ -66,7 +70,7 @@ public class PushListenerController {
                 if (userConfig.getClientUserId() != 0) {
                     final int currentAccount = a;
                     if (sendStat) {
-                        String tag = pushType == PUSH_TYPE_FIREBASE ? "fcm" : "hcm";
+                        String tag = pushType == PUSH_TYPE_FIREBASE ? "fcm" : (pushType == PUSH_TYPE_WEBPUSH ? "webpush" : "hcm");
                         TLRPC.TL_help_saveAppLog req = new TLRPC.TL_help_saveAppLog();
                         TLRPC.TL_inputAppEvent event = new TLRPC.TL_inputAppEvent();
                         event.time = SharedConfig.pushStringGetTimeStart;
@@ -98,6 +102,7 @@ public class PushListenerController {
         if (BuildVars.LOGS_ENABLED) {
             FileLog.d(tag + " PRE START PROCESSING");
         }
+        final CountDownLatch webPushLatch = new CountDownLatch(1);
         long receiveTime = SystemClock.elapsedRealtime();
         AndroidUtilities.runOnUIThread(() -> {
             if (BuildVars.LOGS_ENABLED) {
@@ -111,10 +116,11 @@ public class PushListenerController {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.d(tag + " START PROCESSING");
                 }
-                int currentAccount = -1;
-                String loc_key = null;
-                String jsonString = null;
                 try {
+                    if (TextUtils.isEmpty(data)) {
+                        onDecryptError();
+                        return;
+                    }
                     byte[] bytes = Base64.decode(data, Base64.URL_SAFE);
                     NativeByteBuffer buffer = new NativeByteBuffer(bytes.length);
                     buffer.writeBytes(bytes);
@@ -153,13 +159,104 @@ public class PushListenerController {
                     int len = buffer.readInt32(true);
                     byte[] strBytes = new byte[len];
                     buffer.readBytes(strBytes, true);
-                    jsonString = new String(strBytes);
+                    String jsonString = new String(strBytes);
                     JSONObject json = new JSONObject(jsonString);
+                    processParsedPushJson(tag, json, time);
+                } catch (Throwable e) {
+                    onDecryptError();
+                    if (BuildVars.LOGS_ENABLED) {
+                        FileLog.e("error in " + tag + " decrypt/parse");
+                    }
+                    FileLog.e(e);
+                }
+            });
+        });
+        try {
+            countDownLatch.await();
+        } catch (Throwable ignore) {
 
-                    if (ApplicationLoader.applicationLoaderInstance != null && ApplicationLoader.applicationLoaderInstance.consumePush(currentAccount, json)) {
-                        countDownLatch.countDown();
+        }
+        if (BuildVars.DEBUG_VERSION) {
+            FileLog.d("finished " + tag + " service, time = " + (SystemClock.elapsedRealtime() - receiveTime));
+        }
+    }
+
+    public static void processWebPushMessage(String wpBase64Url, String wpWake, long time) {
+        final String tag = "WEBPUSH";
+        if (BuildVars.LOGS_ENABLED) {
+            FileLog.d(tag + " PRE START PROCESSING");
+        }
+        final CountDownLatch webPushLatch = new CountDownLatch(1);
+        long receiveTime = SystemClock.elapsedRealtime();
+        AndroidUtilities.runOnUIThread(() -> {
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d(tag + " PRE INIT APP");
+            }
+            ApplicationLoader.postInitApplication();
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d(tag + " POST INIT APP");
+            }
+            Utilities.stageQueue.postRunnable(() -> {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.d(tag + " START PROCESSING");
+                }
+                try {
+                    if ("1".equals(wpWake) || TextUtils.isEmpty(wpBase64Url)) {
+                        onDecryptError();
+                        webPushLatch.countDown();
                         return;
                     }
+                    byte[] bytes = Base64.decode(wpBase64Url, Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+                    byte[] decrypted = WebPushCryptoManager.decryptAes128Gcm(bytes);
+                    String jsonString = WebPushCryptoManager.extractTelegramPushJson(decrypted);
+                    if (TextUtils.isEmpty(jsonString)) {
+                        onDecryptError();
+                        webPushLatch.countDown();
+                        return;
+                    }
+                    JSONObject json = new JSONObject(jsonString);
+                    PuregramWebPushManager.GateAction action = PuregramWebPushManager.evaluatePushSecurityGate(json);
+                    if (action == PuregramWebPushManager.GateAction.DROP_BLOCKED) {
+                        countDownLatch.countDown();
+                        webPushLatch.countDown();
+                        return;
+                    }
+                    if (action == PuregramWebPushManager.GateAction.SILENT_WAKE_ONLY) {
+                        onDecryptError();
+                        webPushLatch.countDown();
+                        return;
+                    }
+                    processParsedPushJson(tag, json, time);
+                    webPushLatch.countDown();
+                } catch (Throwable e) {
+                    onDecryptError();
+                    webPushLatch.countDown();
+                    FileLog.e(e);
+                }
+            });
+        });
+        try {
+            webPushLatch.await(15, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (Throwable ignore) {
+
+        }
+        if (BuildVars.DEBUG_VERSION) {
+            FileLog.d("finished " + tag + " service, time = " + (SystemClock.elapsedRealtime() - receiveTime));
+        }
+    }
+
+    private static void processParsedPushJson(String tag, JSONObject json, long time) {
+        int currentAccount = -1;
+        String loc_key = null;
+        try {
+            if (json == null) {
+                onDecryptError();
+                return;
+            }
+            if (ApplicationLoader.applicationLoaderInstance != null && ApplicationLoader.applicationLoaderInstance.consumePush(currentAccount, json)) {
+                countDownLatch.countDown();
+                return;
+            }
 
                     if (json.has("loc_key")) {
                         loc_key = json.getString("loc_key");
@@ -1531,20 +1628,10 @@ public class PushListenerController {
                         onDecryptError();
                     }
                     if (BuildVars.LOGS_ENABLED) {
-                        FileLog.e("error in loc_key = " + loc_key + " json " + jsonString);
+                        FileLog.e("error in loc_key = " + loc_key + " json " + json);
                     }
                     FileLog.e(e);
                 }
-            });
-        });
-        try {
-            countDownLatch.await();
-        } catch (Throwable ignore) {
-
-        }
-        if (BuildVars.DEBUG_VERSION) {
-            FileLog.d("finished " + tag + " service, time = " + (SystemClock.elapsedRealtime() - receiveTime));
-        }
     }
 
     private static String getReactedText(String loc_key, Object[] args) {
@@ -1785,7 +1872,7 @@ public class PushListenerController {
     public final static class GooglePushListenerServiceProvider implements IPushListenerServiceProvider {
         public final static GooglePushListenerServiceProvider INSTANCE = new GooglePushListenerServiceProvider();
 
-        private Boolean hasServices;
+        private volatile Boolean hasServices;
 
         private GooglePushListenerServiceProvider() {}
 
@@ -1796,7 +1883,7 @@ public class PushListenerController {
 
         @Override
         public int getPushType() {
-            return PUSH_TYPE_FIREBASE;
+            return PuregramWebPushManager.isConfigured() ? PUSH_TYPE_WEBPUSH : PUSH_TYPE_FIREBASE;
         }
 
         @Override
@@ -1828,7 +1915,21 @@ public class PushListenerController {
                                 }
                                 String token = task.getResult();
                                 if (!TextUtils.isEmpty(token)) {
-                                    PushListenerController.sendRegistrationToServer(getPushType(), token);
+                                    if (PuregramWebPushManager.isConfigured()) {
+                                        Utilities.globalQueue.postRunnable(() -> {
+                                            String webPushJson = PuregramWebPushManager.getOrRegisterWebPushTokenJson(token);
+                                            if (!TextUtils.isEmpty(webPushJson)) {
+                                                PushListenerController.sendRegistrationToServer(PUSH_TYPE_WEBPUSH, webPushJson);
+                                            } else {
+                                                Utilities.stageQueue.postRunnable(() -> {
+                                                    SharedConfig.pushStringStatus = "__WEBPUSH_FAILED__";
+                                                    PushListenerController.sendRegistrationToServer(PUSH_TYPE_WEBPUSH, null);
+                                                });
+                                            }
+                                        });
+                                    } else {
+                                        PushListenerController.sendRegistrationToServer(PUSH_TYPE_FIREBASE, token);
+                                    }
                                 }
                             });
                 } catch (Throwable e) {

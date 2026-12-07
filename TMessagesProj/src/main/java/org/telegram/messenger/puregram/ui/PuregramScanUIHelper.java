@@ -18,9 +18,11 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.ChatObject;
 import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.puregram.PuregramBridge;
 import org.telegram.messenger.puregram.ai.AIAnalysisCallback;
 import org.telegram.messenger.puregram.ai.AIChannelAnalyzer;
@@ -44,6 +46,10 @@ import org.telegram.ui.Components.LayoutHelper;
 public final class PuregramScanUIHelper {
 
     public static void startScan(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat) {
+        startScanInternal(fragment, chat, false);
+    }
+
+    private static void startScanInternal(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat, boolean autoJoinedForScan) {
         Activity activity = fragment.getParentActivity();
         if (activity == null) return;
 
@@ -139,6 +145,7 @@ public final class PuregramScanUIHelper {
                 timerHolder[0].cancel();
             }
             ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
+            autoLeaveIfNeeded(fragment, targetChat, autoJoinedForScan);
         });
         AlertDialog progressDialog = builder.create();
         progressDialog.setCancelable(false);
@@ -153,7 +160,9 @@ public final class PuregramScanUIHelper {
             @Override
             public void onFinish() {
                 try {
+                    isCancelled[0] = true;
                     ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
+                    autoLeaveIfNeeded(fragment, targetChat, autoJoinedForScan);
                     progressDialog.dismiss();
                 } catch (Exception ignored) {}
             }
@@ -170,6 +179,9 @@ public final class PuregramScanUIHelper {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (isCancelled[0]) {
                         return;
+                    }
+                    if (result.hasError() || result.isBanned() || result.isFailClosedReview()) {
+                        autoLeaveIfNeeded(fragment, targetChat, autoJoinedForScan);
                     }
                     try {
                         timer.cancel();
@@ -188,24 +200,19 @@ public final class PuregramScanUIHelper {
                     if (isCancelled[0]) {
                         return;
                     }
+                    autoLeaveIfNeeded(fragment, targetChat, autoJoinedForScan);
                     try {
                         timer.cancel();
                         progressDialog.dismiss();
                     } catch (Exception ignored) {}
                     if ("CHANNEL_PRIVATE".equals(error) || (error != null && error.contains("CHANNEL_PRIVATE"))) {
-                        AlertDialog.Builder privateBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
-                        privateBuilder.setTitle("🔒 قناة خاصة");
-                        privateBuilder.setMessage("هذه القناة خاصة ولست عضواً فيها.\nلا يمكن الوصول لمحتواها أو فحصها بالذكاء الاصطناعي دون الانضمام إليها أولاً عبر رابط دعوة (Invite Link) خاص بها.");
-                        privateBuilder.setPositiveButton(LocaleController.getString(R.string.OK), null);
-                        fragment.showDialog(privateBuilder.create());
+                        showPrivateChannelDialog(fragment, targetChat, autoJoinedForScan);
                         return;
                     }
                     AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
                     errorBuilder.setTitle("خطأ في الفحص");
                     errorBuilder.setMessage(error);
-                    errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
-                        startScan(fragment, targetChat);
-                    });
+                    errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> startScan(fragment, targetChat));
                     errorBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                     fragment.showDialog(errorBuilder.create());
                 });
@@ -251,9 +258,8 @@ public final class PuregramScanUIHelper {
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
         if (result.hasError()) {
             if ("CHANNEL_PRIVATE".equals(result.errorMessage) || (result.errorMessage != null && result.errorMessage.contains("CHANNEL_PRIVATE"))) {
-                builder.setTitle("🔒 قناة خاصة");
-                builder.setMessage("هذه القناة خاصة ولست عضواً فيها.\nلا يمكن الوصول لمحتواها أو فحصها بالذكاء الاصطناعي دون الانضمام إليها أولاً عبر رابط دعوة (Invite Link) خاص بها.");
-                builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                showPrivateChannelDialog(fragment, chat, false);
+                return;
             } else {
                 builder.setTitle("⚠️ فشل التحليل");
                 builder.setMessage(result.errorMessage);
@@ -287,9 +293,10 @@ public final class PuregramScanUIHelper {
                     + "\n\nالحكم غير حاسم — القناة مقفلة احترازياً، وتم تفعيل مهلة 24 ساعة قبل إعادة الفحص.");
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
         } else {
-            builder.setTitle("✅ القناة آمنة ومقبولة");
+            boolean isGroup = chat.megagroup || !ChatObject.isChannel(chat);
+            builder.setTitle(isGroup ? "✅ المجموعة آمنة ومقبولة" : "✅ القناة آمنة ومقبولة");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
-            builder.setPositiveButton("دخول القناة", (dialog, which) -> {
+            builder.setPositiveButton(isGroup ? "دخول المجموعة" : "دخول القناة", (dialog, which) -> {
                 long nativeDialogId = -chat.id;
                 MessagesController mc = MessagesController.getInstance(fragment.getCurrentAccount());
                 if (mc != null) {
@@ -320,6 +327,115 @@ public final class PuregramScanUIHelper {
             });
         }
         fragment.showDialog(builder.create());
+    }
+
+    private static boolean canAttemptLinkedGroupJoin(TLRPC.Chat chat) {
+        return chat != null
+                && ChatObject.isChannel(chat)
+                && chat.has_link
+                && chat.access_hash != 0
+                && !chat.kicked
+                && !chat.deactivated;
+    }
+
+    private static void autoLeaveIfNeeded(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat, boolean autoJoinedForScan) {
+        if (!autoJoinedForScan) {
+            return;
+        }
+        try {
+            int account = fragment.getCurrentAccount();
+            TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+            if (self != null) {
+                PuregramLog.d("SCAN_AUTO_LEAVE", "Leaving auto-joined group id=" + chat.id + " (not ALLOWED).");
+                MessagesController.getInstance(account).deleteParticipantFromChat(chat.id, self);
+            }
+        } catch (Exception e) {
+            PuregramLog.e("SCAN_AUTO_LEAVE", "Failed to auto-leave group id=" + chat.id + ": " + e.getMessage());
+        }
+    }
+
+    private static void showPrivateChannelDialog(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat, boolean alreadyTriedAutoJoin) {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null) {
+            return;
+        }
+        AlertDialog.Builder privateBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
+        if (!alreadyTriedAutoJoin && canAttemptLinkedGroupJoin(chat)) {
+            privateBuilder.setTitle("🔒 مجموعة مناقشة خاصة");
+            privateBuilder.setMessage(
+                "مجموعة المناقشة هذه خاصة ويتطلب تيليجرام الانضمام إليها قبل السماح بقراءة رسائلها وفحصها.\n\n"
+                + "يمكن لحصن جرام الانضمام مؤقتاً لإجراء الفحص بالذكاء الاصطناعي، ومغادرتها تلقائياً إذا تبيّن أنها مخالفة — دون عرض أي محتوى قبل الفحص."
+            );
+            privateBuilder.setPositiveButton("انضمام وفحص", (dialog, which) -> joinLinkedGroupAndScan(fragment, chat));
+            privateBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        } else {
+            privateBuilder.setTitle("🔒 قناة خاصة");
+            privateBuilder.setMessage(
+                "هذه القناة خاصة ولست عضواً فيها.\n"
+                + "لا يمكن الوصول لمحتواها أو فحصها بالذكاء الاصطناعي دون الانضمام إليها أولاً عبر رابط دعوة (Invite Link) خاص بها."
+            );
+            privateBuilder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+        }
+        fragment.showDialog(privateBuilder.create());
+    }
+
+    private static void joinLinkedGroupAndScan(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat) {
+        Activity activity = fragment.getParentActivity();
+        if (activity == null) {
+            return;
+        }
+        int account = fragment.getCurrentAccount();
+        TLRPC.User self = UserConfig.getInstance(account).getCurrentUser();
+        if (self == null) {
+            return;
+        }
+
+        AlertDialog progressDialog = new AlertDialog(activity, AlertDialog.ALERT_TYPE_SPINNER, fragment.getResourceProvider());
+        progressDialog.setCanCancel(false);
+        progressDialog.show();
+
+        MessagesController mc = MessagesController.getInstance(account);
+        mc.addUserToChat(
+            chat.id,
+            self,
+            0,
+            null,
+            fragment,
+            true,
+            () -> AndroidUtilities.runOnUIThread(() -> {
+                try {
+                    progressDialog.dismiss();
+                } catch (Exception ignored) {}
+                Activity currentActivity = fragment.getParentActivity();
+                if (currentActivity == null || currentActivity.isFinishing()) {
+                    return;
+                }
+                TLRPC.Chat refreshed = mc.getChat(chat.id);
+                startScanInternal(fragment, refreshed != null ? refreshed : chat, true);
+            }),
+            error -> {
+                AndroidUtilities.runOnUIThread(() -> {
+                    try {
+                        progressDialog.dismiss();
+                    } catch (Exception ignored) {}
+                    if (fragment.getParentActivity() == null) {
+                        return;
+                    }
+                    AlertDialog.Builder errBuilder = new AlertDialog.Builder(fragment.getParentActivity(), fragment.getResourceProvider());
+                    if (error != null && "INVITE_REQUEST_SENT".equals(error.text)) {
+                        errBuilder.setTitle("📩 تم إرسال طلب الانضمام");
+                        errBuilder.setMessage("تتطلب مجموعة المناقشة هذه موافقة المشرف. بعد قبول طلبك، يمكنك إعادة الضغط للفحص والدخول.");
+                    } else {
+                        errBuilder.setTitle("تعذّر الانضمام للفحص");
+                        String detail = (error != null && error.text != null) ? error.text : "خطأ غير معروف";
+                        errBuilder.setMessage("لم يتمكن تيليجرام من إتمام الانضمام لمجموعة المناقشة (" + detail + ").");
+                    }
+                    errBuilder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+                    fragment.showDialog(errBuilder.create());
+                });
+                return false;
+            }
+        );
     }
 
     public static CharSequence createEmptyViewMessage(@NonNull BaseFragment fragment, @NonNull TLRPC.Chat chat) {

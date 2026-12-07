@@ -16140,7 +16140,7 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void unregistedPush() {
-        if (getUserConfig().registeredForPush && SharedConfig.pushString.length() == 0) {
+        if (getUserConfig().registeredForPush && !TextUtils.isEmpty(SharedConfig.pushString)) {
             TL_account.unregisterDevice req = new TL_account.unregisterDevice();
             req.token = SharedConfig.pushString;
             req.token_type = SharedConfig.pushType;
@@ -16220,7 +16220,7 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         registeringForPush = true;
         lastPushRegisterSendTime = SystemClock.elapsedRealtime();
-        if (SharedConfig.pushAuthKey == null) {
+        if (pushType != PushListenerController.PUSH_TYPE_WEBPUSH && SharedConfig.pushAuthKey == null) {
             SharedConfig.pushAuthKey = new byte[256];
             Utilities.random.nextBytes(SharedConfig.pushAuthKey);
             SharedConfig.saveConfig();
@@ -16229,7 +16229,7 @@ public class MessagesController extends BaseController implements NotificationCe
         req.token_type = pushType;
         req.token = regid;
         req.no_muted = false;
-        req.secret = SharedConfig.pushAuthKey;
+        req.secret = pushType == PushListenerController.PUSH_TYPE_WEBPUSH ? new byte[0] : SharedConfig.pushAuthKey;
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
             UserConfig userConfig = UserConfig.getInstance(a);
             if (a != currentAccount && userConfig.isClientActivated()) {
@@ -22692,6 +22692,20 @@ public class MessagesController extends BaseController implements NotificationCe
         }
     }
 
+    // HisnGram: Determine whether a Google Play Store ("android") restriction should be enforced.
+    // Bypasses Play Store policy blocks (e.g., "terms", "politics", "violence") on direct APK builds,
+    // while strictly preserving adult/NSFW ("porno", "porn", "sensitive") blocks.
+    public static boolean shouldEnforceAndroidPlayStoreRestriction(TLRPC.RestrictionReason reason) {
+        if (!BuildVars.BYPASS_PLAY_STORE_RESTRICTIONS) {
+            return !ApplicationLoader.isStandaloneBuild() && !BuildVars.isBetaApp() || BuildVars.DEBUG_PRIVATE_VERSION;
+        }
+        if (reason == null || reason.reason == null) {
+            return false;
+        }
+        String r = reason.reason.toLowerCase(java.util.Locale.US);
+        return "porno".equals(r) || "porn".equals(r) || "sensitive".equals(r);
+    }
+
     public String getRestrictionReason(ArrayList<TLRPC.RestrictionReason> reasons) {
         if (reasons.isEmpty()) {
             return null;
@@ -22702,7 +22716,8 @@ public class MessagesController extends BaseController implements NotificationCe
             if ("sensitive".equals(reason.reason)) continue;
             if (
                 "all".equals(reason.platform) ||
-                "android".equals(reason.platform) && (!ApplicationLoader.isStandaloneBuild() && !BuildVars.isBetaApp() || BuildVars.DEBUG_PRIVATE_VERSION) ||
+                // HisnGram: Use surgical Play Store restriction filter instead of isStandaloneBuild()
+                "android".equals(reason.platform) && shouldEnforceAndroidPlayStoreRestriction(reason) ||
                 "android-all".equals(reason.platform)
             ) {
                 return reason.text;

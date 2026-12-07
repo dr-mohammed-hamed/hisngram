@@ -18,7 +18,13 @@ const CORS_HEADERS = {
 };
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-let schemaInitialized = false;
+const CHANNELS_CACHE_TTL_MS = 30 * 60 * 1000;
+const CHANNELS_KV_KEY = "channels_snapshot_v1";
+const CHANNELS_KV_TTL_SECONDS = 1800;
+
+let channelsListCache: { body: string; cursor: number; expiresAt: number } | null = null;
+let inFlightChannelsFetch: Promise<{ body: string; cursor: number }> | null = null;
+let channelsCacheEpoch = 0;
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -42,41 +48,8 @@ function verifyAuth(request: Request, env: Env): boolean {
   return allowedSecrets.includes(token);
 }
 
-async function ensureSchema(env: Env): Promise<void> {
-  if (schemaInitialized) return;
-  try {
-    await env.DB.exec(`
-      CREATE TABLE IF NOT EXISTS ChannelVerdicts (
-          channel_id TEXT PRIMARY KEY,
-          username TEXT,
-          verdict TEXT NOT NULL,
-          reason TEXT,
-          confidence INTEGER,
-          details TEXT,
-          scanned_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_verdicts_username ON ChannelVerdicts(username);
-
-      CREATE TABLE IF NOT EXISTS channels (
-          channel_id INTEGER PRIMARY KEY,
-          username TEXT,
-          status TEXT NOT NULL,
-          ban_reason TEXT,
-          confidence_score REAL DEFAULT 0.0,
-          evidence_summary TEXT,
-          reviewed_by TEXT,
-          updated_at INTEGER
-      );
-      CREATE INDEX IF NOT EXISTS idx_channels_username ON channels(username);
-    `);
-    schemaInitialized = true;
-  } catch (err: any) {
-    console.error(`[D1 Schema] Init check warning: ${err?.message}`);
-  }
-}
-
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: CORS_HEADERS });
     }
@@ -85,8 +58,6 @@ export default {
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
     try {
-      await ensureSchema(env);
-
       // 1. Health check endpoint
       if (pathname === "/" && request.method === "GET") {
         return jsonResponse({
@@ -228,7 +199,7 @@ export default {
             ? (finalVerdict.confidence >= 80 ? "blocked" : "review")
             : (finalVerdict.confidence < 70 || !finalVerdict.reason?.trim() ? "review" : "allowed");
 
-          await env.DB.prepare(`
+          const verdictStmt = env.DB.prepare(`
             INSERT INTO ChannelVerdicts (
               channel_id, username, verdict, reason, confidence, details, scanned_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -247,34 +218,41 @@ export default {
             finalVerdict.confidence,
             finalVerdict.details || "",
             now
-          ).run();
+          );
 
-          // Sync with legacy channels table for backward compatibility
-          try {
-            await env.DB.prepare(`
-              INSERT INTO channels (
-                channel_id, username, status, ban_reason, confidence_score, evidence_summary, reviewed_by, updated_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-              ON CONFLICT(channel_id) DO UPDATE SET
-                username = excluded.username,
-                status = excluded.status,
-                ban_reason = excluded.ban_reason,
-                confidence_score = excluded.confidence_score,
-                evidence_summary = excluded.evidence_summary,
-                reviewed_by = excluded.reviewed_by,
-                updated_at = excluded.updated_at
-            `).bind(
-              numericChannelId,
-              payload.username || "",
-              verdictStatus,
-              finalVerdict.reason || "",
-              finalVerdict.confidence,
-              finalVerdict.details || "",
-              providerUsed,
-              now
-            ).run();
-          } catch (syncErr: any) {
-            console.error(`[D1 Sync Warning] Failed to sync channels table for ${channelIdStr}: ${syncErr?.message || syncErr}`);
+          const channelStmt = env.DB.prepare(`
+            INSERT INTO channels (
+              channel_id, username, status, ban_reason, confidence_score, evidence_summary, reviewed_by, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(channel_id) DO UPDATE SET
+              username = excluded.username,
+              status = excluded.status,
+              ban_reason = excluded.ban_reason,
+              confidence_score = excluded.confidence_score,
+              evidence_summary = excluded.evidence_summary,
+              reviewed_by = excluded.reviewed_by,
+              updated_at = excluded.updated_at
+          `).bind(
+            numericChannelId,
+            payload.username || "",
+            verdictStatus,
+            finalVerdict.reason || "",
+            finalVerdict.confidence,
+            finalVerdict.details || "",
+            providerUsed,
+            now
+          );
+
+          await env.DB.batch([verdictStmt, channelStmt]);
+          channelsCacheEpoch++;
+          channelsListCache = null;
+          inFlightChannelsFetch = null;
+          if (env.CHANNELS_CACHE_KV) {
+            ctx.waitUntil(
+              env.CHANNELS_CACHE_KV.delete(CHANNELS_KV_KEY).catch((kvErr: any) => {
+                console.warn(`[KV Delete Warning] Failed to delete ${CHANNELS_KV_KEY}: ${kvErr?.message || kvErr}`);
+              })
+            );
           }
 
           return jsonResponse({
@@ -326,13 +304,141 @@ export default {
         return jsonResponse({ status: "unknown" }, 404);
       }
 
-      // 3b. GET /channels — Bulk rules sync
+      // 3b. GET /channels — Delta & Full rules sync (KV + Isolate cache to protect D1 read quota)
       if (pathname === "/channels" && request.method === "GET") {
-        const { results } = await env.DB.prepare(
-          "SELECT channel_id, username, status FROM channels ORDER BY updated_at ASC"
-        ).all();
+        const sinceParam = url.searchParams.get("since");
+        const sinceMs = sinceParam && /^\d+$/.test(sinceParam.trim()) ? Number(sinceParam.trim()) : 0;
 
-        return jsonResponse(results || []);
+        // Delta Mode: returns only rows updated at or after sinceMs via covering index
+        if (sinceMs > 0 && Number.isSafeInteger(sinceMs)) {
+          const { results } = await env.DB.prepare(
+            "SELECT channel_id, username, status, updated_at FROM channels WHERE updated_at >= ? ORDER BY updated_at ASC"
+          ).bind(sinceMs).all<{ channel_id: number; username: string; status: string; updated_at: number | null }>();
+
+          const rows = results || [];
+          let maxRowUpdatedAt = 0;
+          for (const row of rows) {
+            if (typeof row.updated_at === "number" && row.updated_at > maxRowUpdatedAt) {
+              maxRowUpdatedAt = row.updated_at;
+            }
+          }
+          const cursor = rows.length > 0 && maxRowUpdatedAt > 0
+            ? Math.max(sinceMs, maxRowUpdatedAt)
+            : sinceMs;
+
+          return new Response(JSON.stringify(rows), {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              "Cache-Control": "no-store",
+              "X-Sync-Mode": "delta",
+              "X-Sync-Cursor": String(cursor)
+            }
+          });
+        }
+
+        // Full Sync Mode (100% backward compatible with existing APKs & fresh installs)
+        if (channelsListCache && Date.now() < channelsListCache.expiresAt) {
+          return new Response(channelsListCache.body, {
+            status: 200,
+            headers: {
+              ...CORS_HEADERS,
+              "Cache-Control": "public, max-age=1800",
+              "X-Cache": "HIT-MEMORY",
+              "X-Sync-Mode": "full",
+              "X-Sync-Cursor": String(channelsListCache.cursor)
+            }
+          });
+        }
+
+        if (env.CHANNELS_CACHE_KV) {
+          try {
+            const kvEntry = await env.CHANNELS_CACHE_KV.getWithMetadata<{ cursor?: number }>(
+              CHANNELS_KV_KEY,
+              "text"
+            );
+            if (kvEntry && typeof kvEntry.value === "string") {
+              const cursor =
+                kvEntry.metadata && typeof kvEntry.metadata.cursor === "number" && kvEntry.metadata.cursor > 0
+                  ? kvEntry.metadata.cursor
+                  : 0;
+              channelsListCache = {
+                body: kvEntry.value,
+                cursor,
+                expiresAt: Date.now() + CHANNELS_CACHE_TTL_MS
+              };
+              return new Response(kvEntry.value, {
+                status: 200,
+                headers: {
+                  ...CORS_HEADERS,
+                  "Cache-Control": "public, max-age=1800",
+                  "X-Cache": "HIT-KV",
+                  "X-Sync-Mode": "full",
+                  "X-Sync-Cursor": String(cursor)
+                }
+              });
+            }
+          } catch (kvErr: any) {
+            console.warn(`[KV Read Warning] Failed to read ${CHANNELS_KV_KEY}: ${kvErr?.message || kvErr}`);
+          }
+        }
+
+        if (!inFlightChannelsFetch) {
+          const fetchEpoch = channelsCacheEpoch;
+          inFlightChannelsFetch = (async () => {
+            const { results } = await env.DB.prepare(
+              "SELECT channel_id, username, status, updated_at FROM channels ORDER BY updated_at ASC"
+            ).all<{ channel_id: number; username: string; status: string; updated_at: number | null }>();
+
+            const rows = results || [];
+            let maxUpdatedAt = 0;
+            for (const row of rows) {
+              if (typeof row.updated_at === "number" && row.updated_at > maxUpdatedAt) {
+                maxUpdatedAt = row.updated_at;
+              }
+            }
+            const cursor = maxUpdatedAt > 0 ? maxUpdatedAt : Date.now();
+            const body = JSON.stringify(rows);
+
+            if (fetchEpoch === channelsCacheEpoch) {
+              channelsListCache = {
+                body,
+                cursor,
+                expiresAt: Date.now() + CHANNELS_CACHE_TTL_MS
+              };
+
+              if (env.CHANNELS_CACHE_KV) {
+                ctx.waitUntil(
+                  env.CHANNELS_CACHE_KV.put(CHANNELS_KV_KEY, body, {
+                    expirationTtl: CHANNELS_KV_TTL_SECONDS,
+                    metadata: { cursor }
+                  }).catch((kvErr: any) => {
+                    console.warn(`[KV Write Warning] Failed to write ${CHANNELS_KV_KEY}: ${kvErr?.message || kvErr}`);
+                  })
+                );
+              }
+            }
+
+            return { body, cursor };
+          })().finally(() => {
+            if (fetchEpoch === channelsCacheEpoch) {
+              inFlightChannelsFetch = null;
+            }
+          });
+        }
+
+        const { body, cursor } = await inFlightChannelsFetch;
+
+        return new Response(body, {
+          status: 200,
+          headers: {
+            ...CORS_HEADERS,
+            "Cache-Control": "public, max-age=1800",
+            "X-Cache": "MISS",
+            "X-Sync-Mode": "full",
+            "X-Sync-Cursor": String(cursor)
+          }
+        });
       }
 
       // 3c. POST /channels — Legacy rule write
@@ -353,9 +459,9 @@ export default {
         const confidence = typeof body.confidence_score === "number" ? body.confidence_score : 0.0;
         const evidence = body.evidence_summary || "";
         const reviewedBy = body.reviewed_by || "AI";
-        const updatedAt = body.updated_at || Date.now();
+        const updatedAt = Date.now();
 
-        await env.DB.prepare(`
+        const channelStmt = env.DB.prepare(`
           INSERT INTO channels (
             channel_id, username, status, ban_reason, confidence_score, evidence_summary, reviewed_by, updated_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -376,11 +482,11 @@ export default {
           evidence,
           reviewedBy,
           updatedAt
-        ).run();
+        );
 
         // Keep ChannelVerdicts synchronized so /inspect cache reflects manual/legacy updates
         const mappedVerdict = status === "allowed" ? "allowed" : (status === "review" ? "review" : "blocked");
-        await env.DB.prepare(`
+        const verdictStmt = env.DB.prepare(`
           INSERT INTO ChannelVerdicts (
             channel_id, username, verdict, reason, confidence, details, scanned_at
           ) VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -399,7 +505,19 @@ export default {
           Math.round(confidence),
           evidence,
           updatedAt
-        ).run();
+        );
+
+        await env.DB.batch([channelStmt, verdictStmt]);
+        channelsCacheEpoch++;
+        channelsListCache = null;
+        inFlightChannelsFetch = null;
+        if (env.CHANNELS_CACHE_KV) {
+          ctx.waitUntil(
+            env.CHANNELS_CACHE_KV.delete(CHANNELS_KV_KEY).catch((kvErr: any) => {
+              console.warn(`[KV Delete Warning] Failed to delete ${CHANNELS_KV_KEY}: ${kvErr?.message || kvErr}`);
+            })
+          );
+        }
 
         return jsonResponse({ success: true, channel_id: channelId, status });
       }

@@ -4445,7 +4445,12 @@ public class LocaleController {
         final Context context = ApplicationLoader.applicationContext;
         String value;
 
-        if (BuildVars.USE_CLOUD_STRINGS) {
+        final boolean bypassCloudAppName = stringRes == R.string.AppName
+                || stringRes == R.string.AppNameBeta
+                || "AppName".equals(key)
+                || "AppNameBeta".equals(key);
+
+        if (BuildVars.USE_CLOUD_STRINGS && !bypassCloudAppName) {
             value = localizationExternal.getByResNameOrResId(context, key, stringRes);
             if (value != null) {
                 return value;

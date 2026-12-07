@@ -55,6 +55,26 @@ public final class AIChannelFetcher {
         }
     }
 
+    static boolean shouldPreRejectPrivateChat(TLRPC.Chat targetChat) {
+        if (targetChat == null) {
+            return true;
+        }
+        if (targetChat.kicked || targetChat.deactivated) {
+            return true;
+        }
+        if (!ChatObject.isPublic(targetChat) && ChatObject.isNotInChat(targetChat)) {
+            boolean isChannel = ChatObject.isChannel(targetChat);
+            // Linked discussion megagroups (has_link) and channels with a valid access_hash
+            // can often be read via messages.getHistory even while left == true.
+            // Let Telegram's server decide instead of false-blocking locally.
+            if (isChannel && (targetChat.has_link || targetChat.access_hash != 0)) {
+                return false;
+            }
+            return true;
+        }
+        return false;
+    }
+
     public static void fetchChannelData(TLRPC.Chat chat, AIProgressCallback progressCallback, FetchCallback callback) {
         if (chat == null) {
             callback.onError("كائن القناة غير متوفر.");
@@ -72,16 +92,13 @@ public final class AIChannelFetcher {
             return;
         }
 
-        if (!ChatObject.isPublic(targetChat) && ChatObject.isNotInChat(targetChat)) {
+        if (shouldPreRejectPrivateChat(targetChat)) {
             callback.onError("CHANNEL_PRIVATE");
             return;
         }
 
         long chatId = targetChat.id;
-        long accessHash = 0;
-        if (targetChat instanceof TLRPC.TL_channel) {
-            accessHash = ((TLRPC.TL_channel) targetChat).access_hash;
-        }
+        long accessHash = targetChat.access_hash;
 
         TLRPC.TL_messages_getHistory req = new TLRPC.TL_messages_getHistory();
         boolean isChannel = ChatObject.isChannel(targetChat);

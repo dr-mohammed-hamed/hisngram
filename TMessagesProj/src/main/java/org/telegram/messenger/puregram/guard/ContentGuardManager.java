@@ -36,8 +36,8 @@ public final class ContentGuardManager {
     public static final long VERDICT_TTL_MS = Long.MAX_VALUE;
     /** Bypass deadline window (per-channel and global fallback). */
     private static final long BYPASS_TTL_MS = 60_000;
-    /** Minimum gap between cloud re-sync attempts. */
-    private static final long PERIODIC_SYNC_INTERVAL_MS = 15 * 60 * 1000;
+    /** Minimum gap between cloud re-sync attempts (60 minutes). */
+    private static final long PERIODIC_SYNC_INTERVAL_MS = 60 * 60 * 1000;
 
     private final AtomicLong lastSyncAttemptMs = new AtomicLong(0L);
 
@@ -68,7 +68,7 @@ public final class ContentGuardManager {
     }
 
     /**
-     * Periodic cloud re-sync hook with a 15-minute guard. First call always runs
+     * Periodic cloud re-sync hook with a 60-minute guard. First call always runs
      * (lastSyncAttemptMs == 0); later calls are no-ops until the interval elapses.
      * Safe to call from any thread: the network fan-out runs on {@link #diskExecutor}.
      * Cloud-wins-on-success only (drivers push via {@link #updateBatchCache});
@@ -108,6 +108,11 @@ public final class ContentGuardManager {
                 }
             }
         });
+    }
+
+    /** Returns the number of channel ID rules currently loaded in RAM cache. */
+    public int getCachedRuleCount() {
+        return accessCache.size();
     }
 
     public void registerScanningChannel(long channelId) {
@@ -527,10 +532,36 @@ public final class ContentGuardManager {
         }
     }
 
+    /**
+     * Runs {@code action} on {@link #diskExecutor} after flushing the offline cache synchronously
+     * to disk, ensuring dependent state (such as sync cursors) is never persisted ahead of rules.
+     */
+    public void runAfterDiskFlush(Runnable action) {
+        if (action == null) {
+            return;
+        }
+        diskExecutor.execute(() -> {
+            if (!saveOfflineCache(true)) {
+                return;
+            }
+            try {
+                action.run();
+            } catch (Exception e) {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.e(e);
+                }
+            }
+        });
+    }
+
     private void saveOfflineCache() {
+        saveOfflineCache(false);
+    }
+
+    private boolean saveOfflineCache(boolean syncCommit) {
         try {
             Context context = ApplicationLoader.applicationContext;
-            if (context == null) return;
+            if (context == null) return false;
             // Drop expired verdicts from RAM before persisting so stale data can never
             // be resurrected on the next cold start (stale -> UNKNOWN, fail-closed).
             try {
@@ -632,12 +663,18 @@ public final class ContentGuardManager {
                     FileLog.e(e);
                 }
             }
-            // Async write only; never commit() on the calling (potentially UI) thread.
-            editor.apply();
+            // Async write by default; syncCommit is only used on diskExecutor before advancing sync cursors.
+            if (syncCommit) {
+                return editor.commit();
+            } else {
+                editor.apply();
+                return true;
+            }
         } catch (Exception e) {
             if (BuildVars.LOGS_ENABLED) {
                 FileLog.e(e);
             }
+            return false;
         }
     }
 }

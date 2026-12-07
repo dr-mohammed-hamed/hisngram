@@ -265,7 +265,17 @@ public class CloudflareDriver implements ICloudStorageDriver {
             boolean fallbackAttempted = false;
             try {
                 String baseUrl = getWorkerBaseUrl();
-                URL url = new URL(baseUrl + "/channels");
+                long lastCursor = PuregramConfig.getInstance().getLastChannelsSyncCursor();
+                int cachedCount = org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().getCachedRuleCount();
+                boolean useDelta = lastCursor > 0L && cachedCount > 0;
+                String requestUrl;
+                if (useDelta) {
+                    long sinceParam = Math.max(1L, lastCursor - 1000L);
+                    requestUrl = baseUrl + "/channels?since=" + sinceParam;
+                } else {
+                    requestUrl = baseUrl + "/channels";
+                }
+                URL url = new URL(requestUrl);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("GET");
                 String key = PuregramConfig.getInstance().getCloudKey();
@@ -280,6 +290,14 @@ public class CloudflareDriver implements ICloudStorageDriver {
 
                 int code = conn.getResponseCode();
                 if (code == 200) {
+                    long serverCursor = 0L;
+                    String cursorHeader = conn.getHeaderField("X-Sync-Cursor");
+                    if (!TextUtils.isEmpty(cursorHeader)) {
+                        try {
+                            serverCursor = Long.parseLong(cursorHeader.trim());
+                        } catch (NumberFormatException ignored) {}
+                    }
+
                     JSONArray array;
                     try (InputStream is = conn.getInputStream();
                          BufferedReader reader = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
@@ -291,15 +309,29 @@ public class CloudflareDriver implements ICloudStorageDriver {
                         array = new JSONArray(sb.toString());
                     }
 
+                    if (useDelta && array.length() == 0) {
+                        if (serverCursor > lastCursor) {
+                            PuregramConfig.getInstance().setLastChannelsSyncCursor(serverCursor);
+                        }
+                        PuregramLog.d("CLOUD_SYNC", "Cloudflare delta sync returned 0 changed rules (cursor=" + Math.max(lastCursor, serverCursor) + "). Skipping cache write.");
+                        if (callback != null) mainHandler.post(() -> callback.onSyncSuccess(0));
+                        return;
+                    }
+
                     java.util.Map<Long, Boolean> idRules = new java.util.HashMap<>();
                     java.util.Map<String, Boolean> userRules = new java.util.HashMap<>();
                     java.util.Set<Long> reviewIds = new java.util.HashSet<>();
                     java.util.Set<String> reviewUsers = new java.util.HashSet<>();
+                    long maxUpdatedAt = 0L;
 
                     for (int i = 0; i < array.length(); i++) {
                         try {
                             JSONObject obj = array.getJSONObject(i);
                             if (obj == null) continue;
+                            long itemUpdatedAt = obj.optLong("updated_at", 0L);
+                            if (itemUpdatedAt > maxUpdatedAt) {
+                                maxUpdatedAt = itemUpdatedAt;
+                            }
                             long id = obj.optLong("channel_id");
                             String username = obj.optString("username");
                             String statusStr = obj.optString("status");
@@ -325,6 +357,11 @@ public class CloudflareDriver implements ICloudStorageDriver {
                     org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchCache(idRules, userRules);
                     if (!reviewIds.isEmpty() || !reviewUsers.isEmpty()) {
                         org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance().updateBatchReviewCache(reviewIds, reviewUsers);
+                    }
+                    long nextCursor = Math.max(serverCursor, maxUpdatedAt);
+                    if (nextCursor > 0L && (!idRules.isEmpty() || !userRules.isEmpty() || useDelta)) {
+                        org.telegram.messenger.puregram.guard.ContentGuardManager.getInstance()
+                                .runAfterDiskFlush(() -> PuregramConfig.getInstance().setLastChannelsSyncCursor(nextCursor));
                     }
                     final int totalRules = array.length();
                     if (callback != null) mainHandler.post(() -> callback.onSyncSuccess(totalRules));

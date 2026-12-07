@@ -43,9 +43,15 @@ public class BuildVars {
     // works only on official app ids, disable on your forks
     public static boolean SUPPORTS_PASSKEYS = false;
 
+    // HisnGram: Bypass Google Play Store ("android") channel restrictions for direct APK builds
+    // without enabling ApplicationLoader.isStandaloneBuild().
+    public static boolean BYPASS_PLAY_STORE_RESTRICTIONS = true;
+
     // Puregram Content Guard Central Gateway
     public static String PUREGRAM_SHARED_SECRET = BuildConfig.PUREGRAM_SHARED_SECRET;
     public static String CLOUDFLARE_URL = BuildConfig.CLOUDFLARE_URL;
+    public static String PUSH_PROXY_URL = BuildConfig.PUSH_PROXY_URL;
+    public static String PUSH_PROXY_REGISTER_SECRET = BuildConfig.PUSH_PROXY_REGISTER_SECRET;
 
     static {
         if (ApplicationLoader.applicationContext != null) {

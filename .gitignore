@@ -26,6 +26,7 @@ buildSrc/.kotlin/
 puregram-firebase-*.json
 .wrangler/
 .dev.vars
+node_modules/
 hs_err_*.log
 replay_*.log
 
