@@ -2885,7 +2885,7 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
             return;
         }
         AndroidUtilities.runOnUIThread(() -> {
-            if (!gateLocked) {
+            if (!gateLocked || isFinishing() || getParentActivity() == null) {
                 return;
             }
             gateLocked = false;
@@ -2941,6 +2941,17 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     }
                 }, 60000);
             });
+            gateView.setOnReviewRequestClickListener(v -> {
+                TLRPC.Chat chat = getCurrentChat();
+                if (chat == null || gateView == null) {
+                    return;
+                }
+                final long targetId = gateCanonicalId;
+                final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict currentVerdict =
+                        org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(targetId, chat.username, chat);
+                org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.handleReviewButtonClick(
+                        TopicsFragment.this, TopicsFragment.this::isFinishing, gateView, targetId, chat.title, chat.username, currentVerdict);
+            });
         }
         TLRPC.Chat chat = getCurrentChat();
         if (chat != null) {
@@ -2948,8 +2959,12 @@ public class TopicsFragment extends BaseFragment implements NotificationCenter.N
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, chat.username, chat);
             // Verdict-driven copy (REVIEW shows the golden review lock).
             gateView.setCanonicalId(gateCanonicalId);
+            gateView.setNativeViolation(org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper.isNativeViolation(chat));
             gateView.setVerdict(verdict);
+            org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.triggerReviewLiveCheckIfNeeded(
+                    verdict, gateCanonicalId, chat.username);
         } else {
+            gateView.setNativeViolation(false);
             gateView.setVerdictText(false);
         }
         AndroidUtilities.removeFromParent(gateView);

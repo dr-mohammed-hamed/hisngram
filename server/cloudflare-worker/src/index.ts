@@ -3,12 +3,11 @@
  * Centralized LLM inspection pipeline, rate-limit resilience, and 7-day persistent cache.
  */
 
-import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "./types";
+import { D1Database, Env, ILLMProvider, ReviewRequestPayload, ScanPayload, ScanVerdict } from "./types";
 import { GroqProvider } from "./providers/GroqProvider";
-import { CerebrasProvider } from "./providers/CerebrasProvider";
 import { GeminiProvider } from "./providers/GeminiProvider";
 import { OpenRouterProvider } from "./providers/OpenRouterProvider";
-import { NvidiaNimProvider } from "./providers/NvidiaNimProvider";
+import { notifyProviderFailure } from "./utils/telegramAlert";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -25,6 +24,39 @@ const CHANNELS_KV_TTL_SECONDS = 1800;
 let channelsListCache: { body: string; cursor: number; expiresAt: number } | null = null;
 let inFlightChannelsFetch: Promise<{ body: string; cursor: number }> | null = null;
 let channelsCacheEpoch = 0;
+let reviewRequestsSchemaPromise: Promise<void> | null = null;
+
+function ensureReviewRequestsSchema(db: D1Database): Promise<void> {
+  if (!reviewRequestsSchemaPromise) {
+    reviewRequestsSchemaPromise = db
+      .batch([
+        db.prepare(`
+          CREATE TABLE IF NOT EXISTS ReviewRequests (
+            channel_id TEXT PRIMARY KEY,
+            numeric_id INTEGER NOT NULL,
+            title TEXT,
+            username TEXT,
+            current_status TEXT NOT NULL DEFAULT 'review',
+            ai_reason TEXT,
+            request_count INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'pending',
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          )
+        `),
+        db.prepare(`
+          CREATE INDEX IF NOT EXISTS idx_review_requests_status_count
+            ON ReviewRequests(status, request_count DESC, updated_at DESC)
+        `)
+      ])
+      .then(() => undefined)
+      .catch((err) => {
+        reviewRequestsSchemaPromise = null;
+        throw err;
+      });
+  }
+  return reviewRequestsSchemaPromise;
+}
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -34,9 +66,10 @@ function jsonResponse(data: unknown, status = 200): Response {
 }
 
 function verifyAuth(request: Request, env: Env): boolean {
-  if (!env.APP_SHARED_SECRET) {
-    // If no secret configured in worker env, allow request in development
-    return true;
+  const secretConfig = env.APP_SHARED_SECRET?.trim();
+  if (!secretConfig) {
+    console.error("[Auth] APP_SHARED_SECRET is not configured; denying request.");
+    return false;
   }
   const authHeader = request.headers.get("Authorization") || "";
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
@@ -44,7 +77,7 @@ function verifyAuth(request: Request, env: Env): boolean {
     return false;
   }
   // Support comma-separated secrets for seamless migration and zero-downtime backwards compatibility
-  const allowedSecrets = env.APP_SHARED_SECRET.split(",").map((s) => s.trim()).filter(Boolean);
+  const allowedSecrets = secretConfig.split(",").map((s) => s.trim()).filter(Boolean);
   return allowedSecrets.includes(token);
 }
 
@@ -64,9 +97,9 @@ export default {
           service: "Puregram Guard API",
           status: "online",
           engine: "Cloudflare Workers + D1",
-          version: "2.0.0",
-          features: ["inspect", "cache", "multi-provider-pipeline", "5-provider-cascade"],
-          providers: ["Groq", "Cerebras", "Gemini", "OpenRouter", "NvidiaNIM"]
+          version: "2.2.0",
+          features: ["inspect", "cache", "multi-provider-pipeline", "3-provider-cascade", "review-request"],
+          providers: ["Groq", "Gemini", "OpenRouter"]
         });
       }
 
@@ -123,22 +156,19 @@ export default {
         // 2b. Dispatch through Modular Multi-Provider Array Pipeline
         let providers: ILLMProvider[] = [
           new GroqProvider(),
-          new CerebrasProvider(),
           new GeminiProvider(),
-          new OpenRouterProvider(),
-          new NvidiaNimProvider()
+          new OpenRouterProvider()
         ];
 
+        const requestEnv: Env = { ...env };
         let matchedProvider: ILLMProvider | undefined;
 
         if (payload.preferredProvider && payload.preferredProvider.trim().toLowerCase() !== "auto-gateway") {
           const pref = payload.preferredProvider.trim().toLowerCase();
           const matched = providers.find(p => {
             const pName = p.name.toLowerCase();
-            return pName === pref || 
-                   (pref.includes("nvidia") && pName.includes("nvidia")) ||
+            return pName === pref ||
                    (pref.includes("openrouter") && pName.includes("openrouter")) ||
-                   (pref.includes("cerebras") && pName.includes("cerebras")) ||
                    (pref.includes("groq") && pName.includes("groq")) ||
                    (pref.includes("gemini") && pName.includes("gemini"));
           });
@@ -154,41 +184,41 @@ export default {
           const modelName = payload.preferredModel.trim();
           const targetName = (matchedProvider ? matchedProvider.name : (payload.preferredProvider || "")).toLowerCase();
 
-          if (targetName.includes("cerebras")) {
-            (env as any).CEREBRAS_MODEL = modelName;
-          } else if (targetName.includes("gemini")) {
-            (env as any).GEMINI_MODEL = modelName;
+          if (targetName.includes("gemini")) {
+            requestEnv.GEMINI_MODEL = modelName;
           } else if (targetName.includes("openrouter")) {
-            (env as any).OPENROUTER_MODEL = modelName;
-          } else if (targetName.includes("nvidia")) {
-            (env as any).NVIDIA_MODEL = modelName;
+            requestEnv.OPENROUTER_MODEL = modelName;
           } else if (targetName.includes("groq")) {
-            (env as any).GROQ_MODEL = modelName;
+            requestEnv.GROQ_MODEL = modelName;
           } else {
-            (env as any).CEREBRAS_MODEL = modelName;
-            (env as any).GROQ_MODEL = modelName;
-            (env as any).OPENROUTER_MODEL = modelName;
+            requestEnv.GROQ_MODEL = modelName;
+            requestEnv.GEMINI_MODEL = modelName;
+            requestEnv.OPENROUTER_MODEL = modelName;
           }
           console.log(`[Inspection Pipeline] Dynamic model override set to "${modelName}" for provider "${targetName || "default"}"`);
         }
 
         let finalVerdict: ScanVerdict | null = null;
         let providerUsed = "";
-        let lastError: Error | null = null;
         const providerErrors: Record<string, string> = {};
+        const CASCADE_DEADLINE_MS = Date.now() + 45_000;
 
         for (const provider of providers) {
+          if (Date.now() >= CASCADE_DEADLINE_MS) {
+            providerErrors[provider.name] = "Skipped: inspection deadline exceeded";
+            break;
+          }
           try {
             console.log(`[Inspection Pipeline] Invoking provider: ${provider.name} for channel: ${channelIdStr}`);
-            finalVerdict = await provider.scan(payload, env);
+            finalVerdict = await provider.scan(payload, requestEnv);
             providerUsed = provider.name;
             console.log(`[Inspection Pipeline] Provider ${provider.name} succeeded with shouldBan=${finalVerdict.shouldBan}`);
             break;
           } catch (err: any) {
             const msg = err?.message || String(err);
             console.warn(`[Inspection Pipeline] Provider ${provider.name} failed: ${msg}`);
-            lastError = err;
             providerErrors[provider.name] = msg;
+            ctx.waitUntil(notifyProviderFailure(env, provider.name, msg, channelIdStr));
           }
         }
 
@@ -263,23 +293,93 @@ export default {
           });
         }
 
-        // 2d. Fail-Closed Fallback if all providers fail
-        const fallbackVerdict: ScanVerdict = {
-          shouldBan: true,
-          reason: "فشل فحص القناة لتعذر استجابة مشغلات الذكاء الاصطناعي — أحيلت للمراجعة الاحترازية.",
-          confidence: 50,
-          details: `All providers failed: ${JSON.stringify(providerErrors)}`,
-          detectedContent: ["قيد المراجعة (AI Fallback Exhaustion)"]
-        };
+        // 2d. Transient 503 error if all providers fail.
+        // Intentionally omit `verdict` so clients treat provider exhaustion as a retryable
+        // error instead of caching a false REVIEW verdict with a 24-hour local cooldown.
+        console.error(
+          `[Inspection Pipeline] All providers exhausted for channel=${channelIdStr}: ${JSON.stringify(providerErrors)}`
+        );
 
         return jsonResponse({
           success: false,
-          error: lastError?.message || "All AI providers exhausted",
-          providerErrors,
-          verdict: fallbackVerdict,
+          error: "خوادم الفحص مشغولة مؤقتاً بسبب الضغط. يرجى إعادة المحاولة بعد قليل.",
           providerUsed: "NONE",
           cacheHit: false
         }, 503);
+      }
+
+      // ========================================================
+      // 2e. POST /review-request — Manual Review Escalation Route
+      // ========================================================
+      if (pathname === "/review-request" && request.method === "POST") {
+        if (!verifyAuth(request, env)) {
+          return jsonResponse({ error: "Unauthorized: Invalid or missing Bearer token" }, 401);
+        }
+
+        let payload: ReviewRequestPayload;
+        try {
+          payload = (await request.json()) as ReviewRequestPayload;
+        } catch {
+          return jsonResponse({ error: "Invalid JSON body" }, 400);
+        }
+        if (!payload || !payload.channelId) {
+          return jsonResponse({ error: "Missing required parameter: channelId" }, 400);
+        }
+
+        const channelIdStr = String(payload.channelId).trim();
+        const numericChannelId = Number(channelIdStr);
+        if (!/^-?\d+$/.test(channelIdStr) || !Number.isSafeInteger(numericChannelId)) {
+          return jsonResponse({ error: "Invalid parameter: channelId must be a safe integer" }, 400);
+        }
+
+        const existingChannel = await env.DB.prepare(
+          "SELECT status FROM channels WHERE channel_id = ?"
+        ).bind(numericChannelId).first<{ status: string }>();
+
+        if (existingChannel?.status === "allowed") {
+          return jsonResponse({
+            success: true,
+            alreadyAllowed: true,
+            message: "هذه القناة مسموحة بالفعل."
+          });
+        }
+
+        await ensureReviewRequestsSchema(env.DB);
+
+        const title = (payload.title ?? "").trim().slice(0, 150);
+        const username = (payload.username ?? "").trim().replace(/^@+/, "").slice(0, 100);
+        const reason = (payload.reason ?? "").trim().slice(0, 300);
+        const rawStatus = (payload.currentStatus ?? "").trim().toLowerCase();
+        const currentStatus = rawStatus === "blocked" ? "blocked" : "review";
+        const now = Date.now();
+
+        await env.DB.prepare(`
+          INSERT INTO ReviewRequests (
+            channel_id, numeric_id, title, username, current_status, ai_reason, request_count, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?)
+          ON CONFLICT(channel_id) DO UPDATE SET
+            title = COALESCE(NULLIF(excluded.title, ''), ReviewRequests.title),
+            username = COALESCE(NULLIF(excluded.username, ''), ReviewRequests.username),
+            current_status = excluded.current_status,
+            ai_reason = COALESCE(NULLIF(excluded.ai_reason, ''), ReviewRequests.ai_reason),
+            request_count = CASE WHEN ReviewRequests.status = 'resolved' THEN 1 ELSE ReviewRequests.request_count + 1 END,
+            status = 'pending',
+            updated_at = excluded.updated_at
+        `).bind(
+          channelIdStr,
+          numericChannelId,
+          title,
+          username,
+          currentStatus,
+          reason,
+          now,
+          now
+        ).run();
+
+        return jsonResponse({
+          success: true,
+          message: "تم استلام طلب المراجعة اليدوية بنجاح."
+        });
       }
 
       // ========================================================
@@ -525,7 +625,7 @@ export default {
       return jsonResponse({ error: "Not Found" }, 404);
     } catch (err: any) {
       console.error(`[Worker Top-Level Error] ${err?.message || err}`);
-      return jsonResponse({ error: err?.message || "Internal Server Error" }, 500);
+      return jsonResponse({ error: "Internal Server Error" }, 500);
     }
   }
 };

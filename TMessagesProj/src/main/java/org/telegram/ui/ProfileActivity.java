@@ -6067,20 +6067,52 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 };
                 AndroidUtilities.runOnUIThread(scanTimeoutRunnable, 60000);
             });
+            gateView.setOnReviewRequestClickListener(v -> {
+                if (gateView == null) {
+                    return;
+                }
+                final long targetId = gateCanonicalId;
+                final String title;
+                final String username;
+                final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict currentVerdict;
+                if (currentChat != null) {
+                    title = currentChat.title;
+                    username = currentChat.username;
+                    currentVerdict = org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(targetId, username, currentChat);
+                } else {
+                    TLRPC.User botUser = getMessagesController().getUser(userId);
+                    if (botUser != null && botUser.bot) {
+                        title = UserObject.getUserName(botUser);
+                        username = botUser.username;
+                        currentVerdict = org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(targetId, username, botUser);
+                    } else {
+                        return;
+                    }
+                }
+                org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.handleReviewButtonClick(
+                        ProfileActivity.this, ProfileActivity.this::isFinishing, gateView, targetId, title, username, currentVerdict);
+            });
         }
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
             gateView.setCanonicalId(gateCanonicalId);
+            gateView.setNativeViolation(org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper.isNativeViolation(currentChat));
             gateView.setVerdict(verdict);
+            org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.triggerReviewLiveCheckIfNeeded(
+                    verdict, gateCanonicalId, currentChat.username);
         } else {
             TLRPC.User botUser = getMessagesController().getUser(userId);
             if (botUser != null && botUser.bot) {
                 org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                         org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, botUser.username, botUser);
                 gateView.setCanonicalId(gateCanonicalId);
+                gateView.setNativeViolation(org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper.isNativeViolation(botUser));
                 gateView.setVerdict(verdict);
+                org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.triggerReviewLiveCheckIfNeeded(
+                        verdict, gateCanonicalId, botUser.username);
             } else {
+                gateView.setNativeViolation(false);
                 gateView.setVerdictText(false);
             }
         }
@@ -6166,7 +6198,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         AndroidUtilities.runOnUIThread(() -> {
-            if (!gateLocked) {
+            if (!gateLocked || isFinishing() || getParentActivity() == null) {
                 return;
             }
             gateLocked = false;

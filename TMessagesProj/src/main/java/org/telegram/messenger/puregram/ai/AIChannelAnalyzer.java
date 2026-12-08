@@ -13,6 +13,7 @@ import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.model.ChannelScanData;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
+import org.telegram.messenger.puregram.util.PuregramErrorSanitizer;
 import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.TLRPC;
 
@@ -164,7 +165,8 @@ public class AIChannelAnalyzer {
                 int code = conn.getResponseCode();
                 java.io.InputStream stream = code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream();
                 if (stream == null) {
-                    mainHandler.post(() -> callback.onError("فشل الاتصال ببوابة الفحص (HTTP " + code + ")"));
+                    final String errMsg = PuregramErrorSanitizer.sanitizeForUser("HTTP " + code);
+                    mainHandler.post(() -> callback.onError(errMsg));
                     return;
                 }
                 BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
@@ -180,11 +182,26 @@ public class AIChannelAnalyzer {
                     return;
                 }
 
+                if (code >= 500) {
+                    String rawErr = "HTTP " + code;
+                    try {
+                        JSONObject errJson = new JSONObject(resp.toString());
+                        String jsonErr = errJson.optString("error", "");
+                        if (!TextUtils.isEmpty(jsonErr)) {
+                            rawErr = jsonErr;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    final String sanitized = PuregramErrorSanitizer.sanitizeForUser(rawErr);
+                    mainHandler.post(() -> callback.onError(sanitized));
+                    return;
+                }
+
                 JSONObject respJson = new JSONObject(resp.toString());
                 boolean success = respJson.optBoolean("success", false);
                 JSONObject v = respJson.optJSONObject("verdict");
 
-                if (v != null) {
+                if (code >= 200 && code < 300 && success && v != null) {
                     ChannelScanResult result = new ChannelScanResult();
                     result.shouldBan = v.optBoolean("shouldBan", false);
                     result.reason = v.optString("reason", "لا يوجد سبب محدد");
@@ -203,20 +220,25 @@ public class AIChannelAnalyzer {
 
                     mainHandler.post(() -> callback.onSuccess(result));
                 } else {
-                    String err = respJson.optString("error", "فشل غير معروف في بوابة الفحص (HTTP " + code + ")");
-                    mainHandler.post(() -> callback.onError(err));
+                    String rawErr = respJson.optString("error", "HTTP " + code);
+                    final String sanitized = PuregramErrorSanitizer.sanitizeForUser(rawErr);
+                    mainHandler.post(() -> callback.onError(sanitized));
                 }
 
             } catch (java.net.SocketTimeoutException e) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e(e);
                 }
-                mainHandler.post(() -> callback.onError("انتهت مهلة انتظار استجابة خادم الفحص (استغرق التحليل وقتاً أطول من المعتاد). تم تسجيل الطلب، يرجى إعادة المحاولة."));
+                final String sanitized = PuregramErrorSanitizer.sanitizeForUser(
+                        e.getMessage() != null ? "SocketTimeoutException: " + e.getMessage() : "SocketTimeoutException");
+                mainHandler.post(() -> callback.onError(sanitized));
             } catch (Exception e) {
                 if (BuildVars.LOGS_ENABLED) {
                     FileLog.e(e);
                 }
-                mainHandler.post(() -> callback.onError("خطأ في الاتصال ببوابة الفحص: " + e.getMessage()));
+                final String sanitized = PuregramErrorSanitizer.sanitizeForUser(
+                        e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName());
+                mainHandler.post(() -> callback.onError(sanitized));
             } finally {
                 if (conn != null) {
                     conn.disconnect();

@@ -1,18 +1,54 @@
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "../types";
 import { SYSTEM_INSTRUCTION } from "../constants";
+import { formatScanSummary } from "../utils/summary";
+
+const DEFAULT_GROQ_CASCADE_MODELS = [
+  "openai/gpt-oss-120b",
+  "qwen/qwen3.8-27b",
+  "openai/gpt-oss-20b"
+] as const;
 
 export class GroqProvider implements ILLMProvider {
   name = "Groq";
 
   async scan(payload: ScanPayload, env: Env): Promise<ScanVerdict> {
-    const apiKey = env.GROQ_API_KEY;
+    const apiKey = env.GROQ_API_KEY?.trim();
     if (!apiKey) {
       throw new Error("GROQ_API_KEY is not configured in worker environment");
     }
 
-    const model = (env as any).GROQ_MODEL || "qwen/qwen3.8-27b";
-    const summaryText = this.formatSummary(payload);
+    const summaryText = formatScanSummary(payload);
+    const modelsToTry = this.resolveCascadeModels(env);
+    const errors: string[] = [];
 
+    for (const model of modelsToTry) {
+      try {
+        return await this.queryModel(model, apiKey, summaryText);
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        console.warn(`[Groq] Model "${model}" failed: ${msg}. Cascading to next candidate...`);
+        errors.push(`${model}: ${msg}`);
+      }
+    }
+
+    throw new Error(`Groq cascade exhausted (${modelsToTry.join(", ")}): ${errors.join("; ")}`);
+  }
+
+  private resolveCascadeModels(env: Env): string[] {
+    const models: string[] = [];
+    const customModel = env.GROQ_MODEL?.trim();
+    if (customModel) {
+      models.push(customModel);
+      for (const m of DEFAULT_GROQ_CASCADE_MODELS) {
+        if (m !== customModel) models.push(m);
+      }
+    } else {
+      models.push(...DEFAULT_GROQ_CASCADE_MODELS);
+    }
+    return models;
+  }
+
+  private async queryModel(model: string, apiKey: string, summaryText: string): Promise<ScanVerdict> {
     const requestBody = {
       model,
       messages: [
@@ -29,7 +65,7 @@ export class GroqProvider implements ILLMProvider {
       headers: {
         "Authorization": `Bearer ${apiKey}`,
         "Content-Type": "application/json; charset=utf-8",
-        "User-Agent": "PuregramGuard/2.0"
+        "User-Agent": "PuregramGuard/2.1"
       },
       body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(10000)
@@ -47,31 +83,6 @@ export class GroqProvider implements ILLMProvider {
     }
 
     return this.parseVerdict(content);
-  }
-
-  private formatSummary(payload: ScanPayload): string {
-    const isBot = Boolean(payload.isBot);
-    const entityHeader = isBot
-      ? "نوع الكيان: بوت (Telegram Bot)\nتنبيه فحص أمني: هذا الكيان عبارة عن بوت تيليجرام. يجب فحص وصفه وأوامره وسلوكه والتحقق بدقة من خلوه من مخالفات البوتات: القمار والمراهنات (Gambling/Betting)، وبوتات التعارف والمواعدة والدردشة العشوائية (Dating/Anonymous Chat)، وبوتات البحث والتنزيل وسحب الفيديو من منصات المقاطع (YouTube, TikTok, Instagram Video Downloaders)."
-      : "نوع الكيان: قناة / مجموعة (Channel / Group)";
-
-    const lines: string[] = [
-      "=== بيانات الكيان المراد فحصه ===",
-      entityHeader,
-      `المعرف: ${payload.channelId}`,
-      `الاسم / العنوان: ${payload.title}`
-    ];
-    if (payload.username) lines.push(`اسم المستخدم: @${payload.username}`);
-    if (payload.description) lines.push(`الوصف: ${payload.description}`);
-    lines.push("\n=== عينات الرسائل والأوامر المنشورة حديثاً ===");
-    if (payload.messages && payload.messages.length > 0) {
-      payload.messages.slice(0, 25).forEach((msg, idx) => {
-        lines.push(`[${idx + 1}] ${msg}`);
-      });
-    } else {
-      lines.push("(لا توجد رسائل نصية متاحة)");
-    }
-    return lines.join("\n");
   }
 
   private parseVerdict(rawContent: string): ScanVerdict {

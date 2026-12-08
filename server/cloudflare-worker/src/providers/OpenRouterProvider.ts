@@ -1,5 +1,6 @@
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "../types";
 import { SYSTEM_INSTRUCTION } from "../constants";
+import { formatScanSummary } from "../utils/summary";
 
 export class OpenRouterProvider implements ILLMProvider {
   name = "OpenRouter";
@@ -11,9 +12,9 @@ export class OpenRouterProvider implements ILLMProvider {
     }
 
     const hasImage = Boolean(payload.imageBase64 && payload.imageBase64.length > 0);
-    const defaultModel = hasImage ? "google/gemini-2.0-flash-001" : "openrouter/free";
+    const defaultModel = "openrouter/free";
     const model = (env as any).OPENROUTER_MODEL || defaultModel;
-    const summaryText = this.formatSummary(payload);
+    const summaryText = formatScanSummary(payload);
 
     const userContent: Array<{ type: string; text?: string; image_url?: { url: string } }> = [
       {
@@ -52,7 +53,7 @@ export class OpenRouterProvider implements ILLMProvider {
         "X-Title": "Puregram Content Guard"
       },
       body: JSON.stringify(requestBody),
-      signal: AbortSignal.timeout(10000)
+      signal: AbortSignal.timeout(15000)
     });
 
     if (!response.ok) {
@@ -67,31 +68,6 @@ export class OpenRouterProvider implements ILLMProvider {
     }
 
     return this.parseVerdict(content);
-  }
-
-  private formatSummary(payload: ScanPayload): string {
-    const isBot = Boolean(payload.isBot);
-    const entityHeader = isBot
-      ? "نوع الكيان: بوت (Telegram Bot)\nتنبيه فحص أمني: هذا الكيان عبارة عن بوت تيليجرام. يجب فحص وصفه وأوامره وسلوكه والتحقق بدقة من خلوه من مخالفات البوتات: القمار والمراهنات (Gambling/Betting)، وبوتات التعارف والمواعدة والدردشة العشوائية (Dating/Anonymous Chat)، وبوتات البحث والتنزيل وسحب الفيديو من منصات المقاطع (YouTube, TikTok, Instagram Video Downloaders)."
-      : "نوع الكيان: قناة / مجموعة (Channel / Group)";
-
-    const lines: string[] = [
-      "=== بيانات الكيان المراد فحصه ===",
-      entityHeader,
-      `المعرف: ${payload.channelId}`,
-      `الاسم / العنوان: ${payload.title}`
-    ];
-    if (payload.username) lines.push(`اسم المستخدم: @${payload.username}`);
-    if (payload.description) lines.push(`الوصف: ${payload.description}`);
-    lines.push("\n=== عينات الرسائل والأوامر المنشورة حديثاً ===");
-    if (payload.messages && payload.messages.length > 0) {
-      payload.messages.slice(0, 25).forEach((msg, idx) => {
-        lines.push(`[${idx + 1}] ${msg}`);
-      });
-    } else {
-      lines.push("(لا توجد رسائل نصية متاحة)");
-    }
-    return lines.join("\n");
   }
 
   private parseVerdict(rawContent: string): ScanVerdict {

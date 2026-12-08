@@ -34,6 +34,7 @@ import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
+import org.telegram.messenger.puregram.util.PuregramErrorSanitizer;
 import org.telegram.messenger.puregram.util.PuregramLog;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
@@ -174,7 +175,9 @@ public final class PuregramScanUIHelper {
             @Override
             public void onSuccess(ChannelScanResult result) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(canonicalId);
-                org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().recordScan(canonicalId);
+                if (!result.hasError()) {
+                    org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().recordScan(canonicalId);
+                }
                 PuregramLog.d("AI_VERDICT", "AI verdict received for canonicalId=" + canonicalId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", failClosedReview=" + result.isFailClosedReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (isCancelled[0]) {
@@ -211,7 +214,7 @@ public final class PuregramScanUIHelper {
                     }
                     AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
                     errorBuilder.setTitle("خطأ في الفحص");
-                    errorBuilder.setMessage(error);
+                    errorBuilder.setMessage(PuregramErrorSanitizer.sanitizeForUser(error));
                     errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> startScan(fragment, targetChat));
                     errorBuilder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                     fragment.showDialog(errorBuilder.create());
@@ -262,7 +265,7 @@ public final class PuregramScanUIHelper {
                 return;
             } else {
                 builder.setTitle("⚠️ فشل التحليل");
-                builder.setMessage(result.errorMessage);
+                builder.setMessage(PuregramErrorSanitizer.sanitizeForUser(result.errorMessage));
                 builder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
                     startScan(fragment, chat);
                 });
@@ -289,8 +292,15 @@ public final class PuregramScanUIHelper {
                         0, reviewTitle.length(), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             } catch (Exception ignored) {}
             builder.setTitle(reviewTitle);
-            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
-                    + "\n\nالحكم غير حاسم — القناة مقفلة احترازياً، وتم تفعيل مهلة 24 ساعة قبل إعادة الفحص.");
+            long reviewCanonicalId = ChannelAccessGate.canonicalIdForChat(chat);
+            if (reviewCanonicalId == 0) {
+                reviewCanonicalId = PuregramBridge.toCanonicalDialogId(chat.id, ChatObject.isChannel(chat));
+            }
+            boolean cooldownActive = !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(reviewCanonicalId);
+            String reviewSuffix = cooldownActive
+                    ? "\n\nالحكم غير حاسم — القناة مقفلة احترازياً، وتم تفعيل مهلة 24 ساعة قبل إعادة الفحص."
+                    : "\n\nالحكم غير حاسم — القناة مقفلة احترازياً.";
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details + reviewSuffix);
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
         } else {
             boolean isGroup = chat.megagroup || !ChatObject.isChannel(chat);
@@ -641,7 +651,9 @@ public final class PuregramScanUIHelper {
             @Override
             public void onSuccess(ChannelScanResult result) {
                 ContentGuardManager.getInstance().unregisterScanningChannel(botId);
-                org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().recordScan(botId);
+                if (!result.hasError()) {
+                    org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().recordScan(botId);
+                }
                 PuregramLog.d("AI_VERDICT", "AI bot verdict received for botId=" + botId + " -> shouldBan=" + result.shouldBan + ", isBanned=" + result.isBanned() + ", failClosedReview=" + result.isFailClosedReview() + ", confidence=" + result.confidence + "%, reason=" + result.reason);
                 AndroidUtilities.runOnUIThread(() -> {
                     if (isCancelled[0]) {
@@ -670,7 +682,7 @@ public final class PuregramScanUIHelper {
                     } catch (Exception ignored) {}
                     AlertDialog.Builder errorBuilder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
                     errorBuilder.setTitle("خطأ في فحص البوت");
-                    errorBuilder.setMessage(error);
+                    errorBuilder.setMessage(PuregramErrorSanitizer.sanitizeForUser(error));
                     errorBuilder.setPositiveButton("إعادة المحاولة", (dialog, which) -> {
                         startScan(fragment, bot);
                     });
@@ -699,15 +711,23 @@ public final class PuregramScanUIHelper {
 
         AlertDialog.Builder builder = new AlertDialog.Builder(activity, fragment.getResourceProvider());
 
-        if (result.isBanned()) {
+        if (result.hasError()) {
+            builder.setTitle("⚠️ فشل التحليل");
+            builder.setMessage(PuregramErrorSanitizer.sanitizeForUser(result.errorMessage));
+            builder.setPositiveButton("إعادة المحاولة", (dialog, which) -> startScan(fragment, bot));
+            builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
+        } else if (result.isBanned()) {
             builder.setTitle("🚫 تم حظر البوت");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
                     + "\n\n⚠️ هذا البوت يخالف معايير النقاء العائلي ولا يمكن استخدامه.");
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
         } else if (result.isFailClosedReview()) {
             builder.setTitle("⏳ البوت قيد المراجعة");
-            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
-                    + "\n\nالحكم غير حاسم — البوت مقفل احترازياً، وتم تفعيل مهلة 24 ساعة قبل إعادة الفحص.");
+            boolean cooldownActive = !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(bot.id);
+            String reviewSuffix = cooldownActive
+                    ? "\n\nالحكم غير حاسم — البوت مقفل احترازياً، وتم تفعيل مهلة 24 ساعة قبل إعادة الفحص."
+                    : "\n\nالحكم غير حاسم — البوت مقفل احترازياً.";
+            builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details + reviewSuffix);
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
         } else {
             builder.setTitle("✅ البوت آمن ومقبول");

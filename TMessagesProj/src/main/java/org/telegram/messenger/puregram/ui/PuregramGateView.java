@@ -9,6 +9,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import org.telegram.messenger.AndroidUtilities;
+import org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
@@ -28,12 +29,20 @@ public class PuregramGateView extends FrameLayout {
         void onScanClicked(View v);
     }
 
+    public interface OnReviewRequestClickListener {
+        void onReviewRequestClicked(View v);
+    }
+
     private final TextView titleView;
     private final TextView subtitleView;
     private final TextView scanButton;
+    private final TextView reviewRequestButton;
     private final TextView hintView;
     private OnScanClickListener scanListener;
+    private OnReviewRequestClickListener reviewRequestListener;
     private boolean scanning;
+    private boolean isNativeViolation;
+    private boolean isForbidden;
     private ChannelAccessGate.Verdict currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
     private int titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
     private long currentCanonicalId = 0L;
@@ -89,6 +98,27 @@ public class PuregramGateView extends FrameLayout {
         });
         container.addView(scanButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 12));
 
+        reviewRequestButton = new TextView(context);
+        reviewRequestButton.setGravity(Gravity.CENTER);
+        reviewRequestButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
+        reviewRequestButton.setTypeface(AndroidUtilities.bold());
+        reviewRequestButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+        reviewRequestButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10),
+                Theme.multAlpha(Theme.getColor(Theme.key_featuredStickers_addButton), 0.12f)));
+        reviewRequestButton.setPadding(AndroidUtilities.dp(22), AndroidUtilities.dp(10), AndroidUtilities.dp(22), AndroidUtilities.dp(10));
+        reviewRequestButton.setText("طلب مراجعة يدوية");
+        reviewRequestButton.setContentDescription("طلب مراجعة يدوية");
+        reviewRequestButton.setVisibility(View.GONE);
+        reviewRequestButton.setOnClickListener(v -> {
+            if (!reviewRequestButton.isEnabled()) {
+                return;
+            }
+            if (reviewRequestListener != null) {
+                reviewRequestListener.onReviewRequestClicked(v);
+            }
+        });
+        container.addView(reviewRequestButton, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.CENTER, 0, 0, 0, 12));
+
         hintView = new TextView(context);
         hintView.setGravity(Gravity.CENTER);
         hintView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
@@ -101,12 +131,63 @@ public class PuregramGateView extends FrameLayout {
         this.scanListener = listener;
     }
 
+    public void setOnReviewRequestClickListener(OnReviewRequestClickListener listener) {
+        this.reviewRequestListener = listener;
+    }
+
+    public void setNativeViolation(boolean nativeViolation) {
+        this.isNativeViolation = nativeViolation;
+        refreshReviewButtonState();
+    }
+
+    public void refreshReviewButtonState() {
+        boolean shouldShow = (currentVerdict == ChannelAccessGate.Verdict.BLOCKED
+                || currentVerdict == ChannelAccessGate.Verdict.REVIEW)
+                && !isNativeViolation
+                && !isForbidden
+                && currentCanonicalId != 0L;
+        if (!shouldShow) {
+            reviewRequestButton.setVisibility(View.GONE);
+            return;
+        }
+        reviewRequestButton.setVisibility(View.VISIBLE);
+        if (PuregramReviewRequestManager.isRequested(currentCanonicalId)) {
+            reviewRequestButton.setText("تم إرسال طلب المراجعة ✓");
+            reviewRequestButton.setContentDescription("تم إرسال طلب المراجعة");
+            reviewRequestButton.setAlpha(0.65f);
+            reviewRequestButton.setEnabled(false);
+        } else {
+            reviewRequestButton.setText("طلب مراجعة يدوية");
+            reviewRequestButton.setContentDescription("طلب مراجعة يدوية");
+            reviewRequestButton.setAlpha(1f);
+            reviewRequestButton.setEnabled(true);
+        }
+    }
+
+    public void setReviewRequestSubmitting(boolean submitting) {
+        if (submitting) {
+            reviewRequestButton.setText("جاري إرسال الطلب...");
+            reviewRequestButton.setAlpha(0.6f);
+            reviewRequestButton.setEnabled(false);
+        } else {
+            refreshReviewButtonState();
+        }
+    }
+
+    public void markReviewRequestSubmitted() {
+        if (currentCanonicalId != 0L) {
+            PuregramReviewRequestManager.markRequested(currentCanonicalId);
+        }
+        refreshReviewButtonState();
+    }
+
     public void setVerdictText(boolean blocked) {
         setVerdict(blocked ? ChannelAccessGate.Verdict.BLOCKED : ChannelAccessGate.Verdict.UNKNOWN);
     }
 
     public void setCanonicalId(long canonicalId) {
         this.currentCanonicalId = canonicalId;
+        refreshReviewButtonState();
     }
 
     public void setVerdict(ChannelAccessGate.Verdict verdict, long canonicalId) {
@@ -141,6 +222,7 @@ public class PuregramGateView extends FrameLayout {
     }
 
     public void setUnknown() {
+        isForbidden = false;
         currentVerdict = ChannelAccessGate.Verdict.UNKNOWN;
         titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
         titleView.setText("🔒 غير مفحوصة");
@@ -150,9 +232,11 @@ public class PuregramGateView extends FrameLayout {
         subtitleView.setContentDescription("لم يتم التحقق من هذه القناة بعد");
         scanButton.setText("فحص القناة يدويًا");
         scanButton.setAlpha(1f);
+        refreshReviewButtonState();
     }
 
     public void setBlocked() {
+        isForbidden = false;
         currentVerdict = ChannelAccessGate.Verdict.BLOCKED;
         titleColorKey = Theme.key_text_RedBold;
         titleView.setText("🚫 محظورة");
@@ -169,6 +253,7 @@ public class PuregramGateView extends FrameLayout {
             scanButton.setAlpha(1f);
         }
         subtitleView.setContentDescription("هذه القناة تخالف سياسات التطبيق");
+        refreshReviewButtonState();
     }
 
     /**
@@ -177,6 +262,7 @@ public class PuregramGateView extends FrameLayout {
      * Theme-only color ({@link Theme#key_statisticChartLine_golden}), RTL-safe.
      */
     public void setReview() {
+        isForbidden = false;
         currentVerdict = ChannelAccessGate.Verdict.REVIEW;
         titleColorKey = Theme.key_statisticChartLine_golden;
         titleView.setText("⚠️ قيد المراجعة");
@@ -193,6 +279,7 @@ public class PuregramGateView extends FrameLayout {
             scanButton.setAlpha(1f);
         }
         subtitleView.setContentDescription("نتيجة الفحص غير حاسمة والقناة مقفلة مؤقتا");
+        refreshReviewButtonState();
     }
 
     /**
@@ -201,6 +288,7 @@ public class PuregramGateView extends FrameLayout {
      * Header stays visible per user decision; only the body is locked.
      */
     public void setForbidden() {
+        isForbidden = true;
         currentVerdict = ChannelAccessGate.Verdict.BLOCKED;
         titleColorKey = Theme.key_windowBackgroundWhiteBlackText;
         titleView.setText("⚠️ القناة غير متاحة");
@@ -208,9 +296,11 @@ public class PuregramGateView extends FrameLayout {
         titleView.setTextColor(Theme.getColor(titleColorKey));
         subtitleView.setText("هذه القناة ميتة أو لم تعد متاحة.\nغادر القناة من صفحة معلومات القناة.");
         subtitleView.setContentDescription("هذه القناة ميتة أو لم تعد متاحة");
+        reviewRequestButton.setVisibility(View.GONE);
     }
 
     public void setOfflineStale() {
+        isForbidden = false;
         currentVerdict = ChannelAccessGate.Verdict.SYNCING;
         titleColorKey = Theme.key_statisticChartLine_golden;
         titleView.setText("📡 لا اتصال — الحكم السابق منتهي");
@@ -218,6 +308,7 @@ public class PuregramGateView extends FrameLayout {
         titleView.setTextColor(Theme.getColor(titleColorKey));
         subtitleView.setText("تعذّر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية.\nأعد المحاولة عند توفر الاتصال أو افحص يدويًا.");
         subtitleView.setContentDescription("تعذر الوصول إلى السحابة والحكم المحفوظ منتهي الصلاحية");
+        refreshReviewButtonState();
     }
 
     public void setScanning(boolean scanning) {
@@ -254,5 +345,8 @@ public class PuregramGateView extends FrameLayout {
         scanButton.setTextColor(Theme.getColor(Theme.key_featuredStickers_buttonText));
         // Simple flat shape only (no shadows/bitmaps) for 60fps.
         scanButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10), Theme.getColor(Theme.key_featuredStickers_addButton)));
+        reviewRequestButton.setTextColor(Theme.getColor(Theme.key_windowBackgroundWhiteBlueText));
+        reviewRequestButton.setBackground(Theme.createRoundRectDrawable(AndroidUtilities.dp(10),
+                Theme.multAlpha(Theme.getColor(Theme.key_featuredStickers_addButton), 0.12f)));
     }
 }

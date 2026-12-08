@@ -1,18 +1,60 @@
 import { Env, ILLMProvider, ScanPayload, ScanVerdict } from "../types";
 import { SYSTEM_INSTRUCTION } from "../constants";
+import { formatScanSummary } from "../utils/summary";
+
+const DEFAULT_GEMINI_CASCADE_MODELS = [
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemma-3-27b-it"
+] as const;
 
 export class GeminiProvider implements ILLMProvider {
   name = "Gemini";
 
   async scan(payload: ScanPayload, env: Env): Promise<ScanVerdict> {
-    const apiKey = env.GEMINI_API_KEY;
+    const apiKey = env.GEMINI_API_KEY?.trim();
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY is not configured in worker environment");
     }
 
-    const model = (env as any).GEMINI_MODEL || "gemini-2.0-flash";
-    const summaryText = this.formatSummary(payload);
+    const summaryText = formatScanSummary(payload);
+    const hasImage = Boolean(payload.imageBase64 && payload.imageBase64.length > 0);
+    const modelsToTry = this.resolveCascadeModels(env).filter(
+      (model) => !(hasImage && model.toLowerCase().startsWith("gemma"))
+    );
+    const errors: string[] = [];
 
+    for (const model of modelsToTry) {
+      try {
+        const verdict = await this.queryModel(model, apiKey, payload, summaryText);
+        console.log(`[Gemini] Succeeded using model="${model}"`);
+        verdict.details = verdict.details ? `[Gemini: ${model}] ${verdict.details}` : `[Gemini: ${model}]`;
+        return verdict;
+      } catch (err: any) {
+        const msg = err?.message || String(err);
+        console.warn(`[Gemini] Model "${model}" failed: ${msg}. Cascading to next candidate...`);
+        errors.push(`${model}: ${msg}`);
+      }
+    }
+
+    throw new Error(`Gemini cascade exhausted (${modelsToTry.join(", ")}): ${errors.join("; ")}`);
+  }
+
+  private resolveCascadeModels(env: Env): string[] {
+    const models: string[] = [];
+    const customModel = env.GEMINI_MODEL?.trim();
+    if (customModel) {
+      models.push(customModel);
+      for (const m of DEFAULT_GEMINI_CASCADE_MODELS) {
+        if (m !== customModel) models.push(m);
+      }
+    } else {
+      models.push(...DEFAULT_GEMINI_CASCADE_MODELS);
+    }
+    return models;
+  }
+
+  private async queryModel(model: string, apiKey: string, payload: ScanPayload, summaryText: string): Promise<ScanVerdict> {
     const parts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }> = [
       {
         text: `${SYSTEM_INSTRUCTION}\n\n${summaryText}\n\nيجب أن يكون الرد بصيغة JSON فقط.`
@@ -29,6 +71,14 @@ export class GeminiProvider implements ILLMProvider {
       });
     }
 
+    const isGemma = model.toLowerCase().startsWith("gemma");
+    const generationConfig: Record<string, unknown> = {
+      temperature: 0.1
+    };
+    if (!isGemma) {
+      generationConfig.response_mime_type = "application/json";
+    }
+
     const requestBody = {
       contents: [
         {
@@ -36,10 +86,7 @@ export class GeminiProvider implements ILLMProvider {
           parts
         }
       ],
-      generationConfig: {
-        response_mime_type: "application/json",
-        temperature: 0.1
-      },
+      generationConfig,
       safetySettings: [
         { category: "HARM_CATEGORY_SEXUALLY_EXPLICIT", threshold: "BLOCK_NONE" },
         { category: "HARM_CATEGORY_HATE_SPEECH", threshold: "BLOCK_NONE" },
@@ -66,31 +113,6 @@ export class GeminiProvider implements ILLMProvider {
 
     const data = (await response.json()) as any;
     return this.parseGeminiResponse(data);
-  }
-
-  private formatSummary(payload: ScanPayload): string {
-    const isBot = Boolean(payload.isBot);
-    const entityHeader = isBot
-      ? "نوع الكيان: بوت (Telegram Bot)\nتنبيه فحص أمني: هذا الكيان عبارة عن بوت تيليجرام. يجب فحص وصفه وأوامره وسلوكه والتحقق بدقة من خلوه من مخالفات البوتات: القمار والمراهنات (Gambling/Betting)، وبوتات التعارف والمواعدة والدردشة العشوائية (Dating/Anonymous Chat)، وبوتات البحث والتنزيل وسحب الفيديو من منصات المقاطع (YouTube, TikTok, Instagram Video Downloaders)."
-      : "نوع الكيان: قناة / مجموعة (Channel / Group)";
-
-    const lines: string[] = [
-      "=== بيانات الكيان المراد فحصه ===",
-      entityHeader,
-      `المعرف: ${payload.channelId}`,
-      `الاسم / العنوان: ${payload.title}`
-    ];
-    if (payload.username) lines.push(`اسم المستخدم: @${payload.username}`);
-    if (payload.description) lines.push(`الوصف: ${payload.description}`);
-    lines.push("\n=== عينات الرسائل والأوامر المنشورة حديثاً ===");
-    if (payload.messages && payload.messages.length > 0) {
-      payload.messages.slice(0, 25).forEach((msg, idx) => {
-        lines.push(`[${idx + 1}] ${msg}`);
-      });
-    } else {
-      lines.push("(لا توجد رسائل نصية متاحة)");
-    }
-    return lines.join("\n");
   }
 
   private parseGeminiResponse(root: any): ScanVerdict {

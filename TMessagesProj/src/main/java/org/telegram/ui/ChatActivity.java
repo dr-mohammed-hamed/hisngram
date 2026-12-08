@@ -3485,7 +3485,7 @@ public class ChatActivity extends BaseFragment implements
         }
         final long unlockId = changedId;
         AndroidUtilities.runOnUIThread(() -> {
-            if (!gateLocked) {
+            if (!gateLocked || isFinishing() || getParentActivity() == null) {
                 return;
             }
             gateLocked = false;
@@ -3561,18 +3561,47 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }, 60000);
             });
+            gateView.setOnReviewRequestClickListener(v -> {
+                if (gateView == null) {
+                    return;
+                }
+                final long targetId = gateCanonicalId;
+                final String title;
+                final String username;
+                final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict currentVerdict;
+                if (currentChat != null) {
+                    title = currentChat.title;
+                    username = currentChat.username;
+                    currentVerdict = org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(targetId, username, currentChat);
+                } else if (currentUser != null && currentUser.bot) {
+                    title = UserObject.getUserName(currentUser);
+                    username = currentUser.username;
+                    currentVerdict = org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(targetId, username, currentUser);
+                } else {
+                    return;
+                }
+                org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.handleReviewButtonClick(
+                        ChatActivity.this, ChatActivity.this::isFinishing, gateView, targetId, title, username, currentVerdict);
+            });
         }
         if (currentChat != null) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decide(gateCanonicalId, currentChat.username, currentChat);
             gateView.setCanonicalId(gateCanonicalId);
+            gateView.setNativeViolation(org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper.isNativeViolation(currentChat));
             gateView.setVerdict(verdict);
+            org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.triggerReviewLiveCheckIfNeeded(
+                    verdict, gateCanonicalId, currentChat.username);
         } else if (currentUser != null && currentUser.bot) {
             org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict verdict =
                     org.telegram.messenger.puregram.guard.ChannelAccessGate.decideBot(gateCanonicalId, currentUser.username, currentUser);
             gateView.setCanonicalId(gateCanonicalId);
+            gateView.setNativeViolation(org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper.isNativeViolation(currentUser));
             gateView.setVerdict(verdict);
+            org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager.triggerReviewLiveCheckIfNeeded(
+                    verdict, gateCanonicalId, currentUser.username);
         } else {
+            gateView.setNativeViolation(false);
             gateView.setVerdictText(false);
         }
         AndroidUtilities.removeFromParent(gateView);

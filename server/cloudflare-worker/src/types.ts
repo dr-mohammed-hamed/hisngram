@@ -48,13 +48,11 @@ export interface Env {
   GROQ_API_KEY?: string;
   GEMINI_API_KEY?: string;
   OPENROUTER_API_KEY?: string;
-  CEREBRAS_API_KEY?: string;
-  NVIDIA_API_KEY?: string;
   GROQ_MODEL?: string;
-  CEREBRAS_MODEL?: string;
   GEMINI_MODEL?: string;
   OPENROUTER_MODEL?: string;
-  NVIDIA_MODEL?: string;
+  ALERT_BOT_TOKEN?: string;
+  ALERT_CHAT_ID?: string;
 }
 
 export interface ScanPayload {
@@ -77,6 +75,14 @@ export interface ScanVerdict {
   confidence: number;
   details: string;
   detectedContent: string[];
+}
+
+export interface ReviewRequestPayload {
+  channelId: string;
+  title?: string;
+  username?: string;
+  currentStatus?: string;
+  reason?: string;
 }
 
 export interface ILLMProvider {
