@@ -1795,41 +1795,46 @@ public class StickerMasksAlert extends BottomSheet implements NotificationCenter
                 }
                 boolean validEmoji;
                 if (validEmoji = Emoji.isValidEmoji(searchQuery)) {
-                    stickersSearchField.progressDrawable.startAnimation();
-                    final TLRPC.TL_messages_getStickers req2 = new TLRPC.TL_messages_getStickers();
-                    req2.emoticon = searchQuery;
-                    req2.hash = 0;
-                    reqId2 = ConnectionsManager.getInstance(currentAccount).sendRequest(req2, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
-                        if (req2.emoticon.equals(searchQuery)) {
-                            stickersSearchField.progressDrawable.stopAnimation();
-                            reqId2 = 0;
-                            if (!(response instanceof TLRPC.TL_messages_stickers)) {
-                                return;
-                            }
-                            TLRPC.TL_messages_stickers res = (TLRPC.TL_messages_stickers) response;
-                            int oldCount = emojiStickersArray.size();
-                            for (int a = 0, size = res.stickers.size(); a < size; a++) {
-                                TLRPC.Document document = res.stickers.get(a);
-                                if (emojiStickersMap.indexOfKey(document.id) >= 0) {
-                                    continue;
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        clear();
+                        stickersSearchField.progressDrawable.stopAnimation();
+                    } else {
+                        stickersSearchField.progressDrawable.startAnimation();
+                        final TLRPC.TL_messages_getStickers req2 = new TLRPC.TL_messages_getStickers();
+                        req2.emoticon = searchQuery;
+                        req2.hash = 0;
+                        reqId2 = ConnectionsManager.getInstance(currentAccount).sendRequest(req2, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                            if (req2.emoticon.equals(searchQuery)) {
+                                stickersSearchField.progressDrawable.stopAnimation();
+                                reqId2 = 0;
+                                if (!(response instanceof TLRPC.TL_messages_stickers)) {
+                                    return;
                                 }
-                                emojiStickersArray.add(document);
-                            }
-                            int newCount = emojiStickersArray.size();
-                            if (oldCount != newCount) {
-                                emojiStickers.put(emojiStickersArray, searchQuery);
-                                if (oldCount == 0) {
-                                    emojiArrays.add(emojiStickersArray);
+                                TLRPC.TL_messages_stickers res = (TLRPC.TL_messages_stickers) response;
+                                int oldCount = emojiStickersArray.size();
+                                for (int a = 0, size = res.stickers.size(); a < size; a++) {
+                                    TLRPC.Document document = res.stickers.get(a);
+                                    if (emojiStickersMap.indexOfKey(document.id) >= 0) {
+                                        continue;
+                                    }
+                                    emojiStickersArray.add(document);
                                 }
-                                notifyDataSetChanged();
+                                int newCount = emojiStickersArray.size();
+                                if (oldCount != newCount) {
+                                    emojiStickers.put(emojiStickersArray, searchQuery);
+                                    if (oldCount == 0) {
+                                        emojiArrays.add(emojiStickersArray);
+                                    }
+                                    notifyDataSetChanged();
+                                }
+                                if (gridView.getAdapter() != stickersSearchGridAdapter) {
+                                    gridView.setAdapter(stickersSearchGridAdapter);
+                                }
                             }
-                            if (gridView.getAdapter() != stickersSearchGridAdapter) {
-                                gridView.setAdapter(stickersSearchGridAdapter);
-                            }
-                        }
-                    }));
+                        }));
+                    }
                 }
-                if ((!validEmoji || !localPacks.isEmpty() || !emojiStickers.isEmpty()) && gridView.getAdapter() != stickersSearchGridAdapter) {
+                if ((!validEmoji || !localPacks.isEmpty() || !emojiStickers.isEmpty() || org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) && gridView.getAdapter() != stickersSearchGridAdapter) {
                     gridView.setAdapter(stickersSearchGridAdapter);
                 }
                 notifyDataSetChanged();

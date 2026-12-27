@@ -355,6 +355,9 @@ public class MentionsAdapter extends RecyclerListView.SelectionAdapter implement
     }
 
     private void searchServerStickers(final String emoji, final String originalEmoji) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return;
+        }
         TLRPC.TL_messages_getStickers req = new TLRPC.TL_messages_getStickers();
         req.emoticon = originalEmoji;
         req.hash = 0;

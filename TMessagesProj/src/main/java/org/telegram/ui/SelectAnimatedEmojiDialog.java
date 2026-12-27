@@ -1908,7 +1908,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                     Utilities.doCallbacks(search, applySearch);
                 } else {
                     final Utilities.Callback<Runnable> searchCategories = next -> {
-                        if (queryFullyConsistsOfEmojis) {
+                        if (!org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() && queryFullyConsistsOfEmojis) {
                             StickerCategoriesListView.search.fetch(UserConfig.selectedAccount, query, list -> {
                                 if (list != null) {
                                     documentIds.addAll(list.document_id);
@@ -1928,7 +1928,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                         });
                     };
                     final Utilities.Callback<Runnable> serverSearch = next -> {
-                        if (ConnectionsManager.getInstance(currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
+                        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() || ConnectionsManager.getInstance(currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
                             next.run();
                             return;
                         }
@@ -5324,7 +5324,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
         }
 
         private void createCategoriesListView() {
-            if (categoriesListView != null || getContext() == null) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() || categoriesListView != null || getContext() == null) {
                 return;
             }
             if (type != TYPE_REACTIONS && type != TYPE_TAGS && type != TYPE_SET_DEFAULT_REACTION && type != TYPE_EMOJI_STATUS && type != TYPE_EMOJI_STATUS_TOP && type != TYPE_AVATAR_CONSTRUCTOR && type != TYPE_EMOJI_STATUS_CHANNEL_TOP && type != TYPE_EMOJI_STATUS_CHANNEL && type != TYPE_EFFECTS) {

@@ -212,6 +212,13 @@ public class StickersSearchAdapter extends RecyclerListView.SelectionAdapter {
                     }
                 }
             }
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                clear();
+                delegate.onSearchStop();
+                delegate.setAdapterVisible(!localPacks.isEmpty() || !emojiStickers.isEmpty());
+                notifyDataSetChanged();
+                return;
+            }
             if ((!localPacks.isEmpty() || !emojiStickers.isEmpty())) {
                 delegate.setAdapterVisible(true);
             }

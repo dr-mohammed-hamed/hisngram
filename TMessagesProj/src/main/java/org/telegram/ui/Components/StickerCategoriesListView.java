@@ -906,6 +906,12 @@ public class StickerCategoriesListView extends RecyclerListView {
 
         @Override
         protected void getRemote(int currentAccount, @CategoriesType Integer type, long hash, Utilities.Callback4<Boolean, TLRPC.TL_messages_emojiGroups, Long, Boolean> onResult) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                if (onResult != null) {
+                    onResult.run(false, null, 0L, false);
+                }
+                return;
+            }
             TLObject req;
             if (type == CategoriesType.STATUS) {
                 req = new TLRPC.TL_messages_getEmojiStatusGroups();
@@ -935,6 +941,12 @@ public class StickerCategoriesListView extends RecyclerListView {
 
         @Override
         protected void getLocal(int currentAccount, Integer type, Utilities.Callback2<Long, TLRPC.TL_messages_emojiGroups> onResult) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                if (onResult != null) {
+                    onResult.run(0L, null);
+                }
+                return;
+            }
             MessagesStorage.getInstance(currentAccount).getStorageQueue().postRunnable(() -> {
                 SQLiteCursor cursor = null;
                 try {
@@ -998,6 +1010,12 @@ public class StickerCategoriesListView extends RecyclerListView {
     private static class EmojiSearch extends CacheFetcher<String, TLRPC.TL_emojiList> {
         @Override
         protected void getRemote(int currentAccount, String query, long hash, Utilities.Callback4<Boolean, TLRPC.TL_emojiList, Long, Boolean> onResult) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                if (onResult != null) {
+                    onResult.run(false, null, 0L, false);
+                }
+                return;
+            }
             TLRPC.TL_messages_searchCustomEmoji req = new TLRPC.TL_messages_searchCustomEmoji();
             req.emoticon = query;
             req.hash = hash;

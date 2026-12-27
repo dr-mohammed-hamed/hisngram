@@ -31,9 +31,27 @@ public final class PuregramSearchGate {
                 || object instanceof TLRPC.TL_messages_getPreparedInlineMessage;
     }
 
+    public static boolean isStickerOrEmojiGlobalDiscoveryRequest(TLObject object) {
+        return object instanceof TLRPC.TL_messages_searchStickers
+                || object instanceof TLRPC.TL_messages_searchEmojiStickerSets
+                || object instanceof TLRPC.TL_messages_searchStickerSets
+                || object instanceof TLRPC.TL_messages_searchCustomEmoji
+                || object instanceof TLRPC.TL_messages_getStickers
+                || object instanceof TLRPC.TL_messages_getFeaturedEmojiStickers
+                || object instanceof TLRPC.TL_messages_getFeaturedStickers
+                || object instanceof TLRPC.TL_messages_getOldFeaturedStickers
+                || object instanceof TLRPC.TL_messages_getEmojiGroups
+                || object instanceof TLRPC.TL_messages_getEmojiStickerGroups
+                || object instanceof TLRPC.TL_messages_getEmojiStatusGroups
+                || object instanceof TLRPC.TL_messages_getEmojiProfilePhotoGroups;
+    }
+
     public static boolean isLocalAllowedRequest(TLObject object) {
         return object instanceof TLRPC.TL_messages_search
-                || object instanceof TLRPC.TL_channels_getParticipants;
+                || object instanceof TLRPC.TL_channels_getParticipants
+                || object instanceof TLRPC.TL_messages_getEmojiKeywords
+                || object instanceof TLRPC.TL_messages_getEmojiKeywordsDifference
+                || object instanceof TLRPC.TL_messages_getEmojiKeywordsLanguages;
     }
 
     public static boolean shouldBlock(TLObject object) {
@@ -43,7 +61,9 @@ public final class PuregramSearchGate {
         if (PuregramBridge.areInlineBotsDisabled() && isInlineBotRequest(object)) {
             return true;
         }
-        return PuregramBridge.isGlobalSearchDisabled() && isGlobalSearchRequest(object) && !isLocalAllowedRequest(object);
+        return PuregramBridge.isGlobalSearchDisabled()
+                && (isGlobalSearchRequest(object) || isStickerOrEmojiGlobalDiscoveryRequest(object))
+                && !isLocalAllowedRequest(object);
     }
 
     public static TLRPC.TL_error blockedError(TLObject object) {
@@ -53,6 +73,8 @@ public final class PuregramSearchGate {
             err.text = "INLINE_BOTS_DISABLED";
         } else if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
             err.text = "MINI_APPS_DISABLED";
+        } else if (isStickerOrEmojiGlobalDiscoveryRequest(object)) {
+            err.text = "STICKER_EMOJI_GLOBAL_SEARCH_DISABLED";
         } else {
             err.text = "GLOBAL_SEARCH_DISABLED";
         }

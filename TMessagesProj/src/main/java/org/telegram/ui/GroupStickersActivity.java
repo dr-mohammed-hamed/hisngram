@@ -615,6 +615,30 @@ public class GroupStickersActivity extends BaseFragment implements NotificationC
             }
             AndroidUtilities.runOnUIThread(lastCallback = () -> {
                 lastQuery = query;
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    String safeQuery = query == null ? "" : query;
+                    String lowQuery = safeQuery.toLowerCase(Locale.ROOT).trim();
+                    List<TLRPC.TL_messages_stickerSet> newLocalEntries = new ArrayList<>();
+                    ArrayList<TLRPC.TL_messages_stickerSet> localSets = MediaDataController.getInstance(currentAccount).getStickerSets(getStickerSetType());
+                    if (localSets != null) {
+                        for (TLRPC.TL_messages_stickerSet localSet : localSets) {
+                            if (localSet == null || localSet.set == null) {
+                                continue;
+                            }
+                            if ((localSet.set.short_name != null && localSet.set.short_name.toLowerCase(Locale.ROOT).contains(lowQuery)) || (localSet.set.title != null && localSet.set.title.toLowerCase(Locale.ROOT).contains(lowQuery))) {
+                                newLocalEntries.add(localSet);
+                            }
+                        }
+                    }
+                    searchEntries = new ArrayList<>();
+                    localSearchEntries = newLocalEntries;
+                    notifyDataSetChanged();
+
+                    emptyView.title.setVisibility(View.GONE);
+                    emptyView.subtitle.setText(LocaleController.formatString(R.string.ChooseStickerNoResultsFound, safeQuery));
+                    emptyView.showProgress(false, true);
+                    return;
+                }
                 TLObject req;
                 final String q;
                 if (isEmoji) {

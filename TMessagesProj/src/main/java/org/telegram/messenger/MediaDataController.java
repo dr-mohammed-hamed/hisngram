@@ -1762,23 +1762,41 @@ public class MediaDataController extends BaseController {
         return stickersByIds[type];
     }
 
+    private static final ArrayList<TLRPC.StickerSetCovered> EMPTY_STICKER_SETS_COVERED = new ArrayList<>(0);
+    private static final ArrayList<Long> EMPTY_LONG_LIST = new ArrayList<>(0);
+
     public ArrayList<TLRPC.StickerSetCovered> getFeaturedStickerSets() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return EMPTY_STICKER_SETS_COVERED;
+        }
         return featuredStickerSets[0];
     }
 
     public ArrayList<TLRPC.StickerSetCovered> getFeaturedEmojiSets() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return EMPTY_STICKER_SETS_COVERED;
+        }
         return featuredStickerSets[1];
     }
 
     public ArrayList<Long> getUnreadStickerSets() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return EMPTY_LONG_LIST;
+        }
         return unreadStickerSets[0];
     }
 
     public ArrayList<Long> getUnreadEmojiSets() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return EMPTY_LONG_LIST;
+        }
         return unreadStickerSets[1];
     }
 
     public boolean areAllTrendingStickerSetsUnread(boolean emoji) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return false;
+        }
         for (int a = 0, N = featuredStickerSets[emoji ? 1 : 0].size(); a < N; a++) {
             TLRPC.StickerSetCovered pack = featuredStickerSets[emoji ? 1 : 0].get(a);
             if (isStickerPackInstalled(pack.set.id) || pack.covers.isEmpty() && pack.cover == null) {
@@ -1800,6 +1818,9 @@ public class MediaDataController extends BaseController {
     }
 
     public boolean isStickerPackUnread(boolean emoji, long id) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            return false;
+        }
         return unreadStickerSets[emoji ? 1 : 0].contains(id);
     }
 
@@ -2021,6 +2042,13 @@ public class MediaDataController extends BaseController {
                     processLoadedRecentDocuments(type, arrayList, true, 0, true);
                 });
             } else {
+                if ((type == TYPE_GREETINGS || type == TYPE_PREMIUM_STICKERS) && org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    AndroidUtilities.runOnUIThread(() -> {
+                        loadingRecentStickers[type] = false;
+                        recentStickersLoaded[type] = true;
+                    });
+                    return;
+                }
                 TLObject request;
                 if (type == TYPE_FAVE) {
                     TLRPC.TL_messages_getFavedStickers req = new TLRPC.TL_messages_getFavedStickers();
@@ -2269,6 +2297,26 @@ public class MediaDataController extends BaseController {
     }
 
     public void loadFeaturedStickers(boolean emoji, boolean cache) {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            final int idx = emoji ? 1 : 0;
+            AndroidUtilities.runOnUIThread(() -> {
+                if (featuredStickerSets[idx] != null) {
+                    featuredStickerSets[idx].clear();
+                }
+                if (featuredStickerSetsById[idx] != null) {
+                    featuredStickerSetsById[idx].clear();
+                }
+                if (unreadStickerSets[idx] != null) {
+                    unreadStickerSets[idx].clear();
+                }
+                loadFeaturedHash[idx] = 0;
+                loadFeaturedDate[idx] = 0;
+                loadingFeaturedStickers[idx] = false;
+                featuredStickersLoaded[idx] = true;
+                getNotificationCenter().postNotificationName(emoji ? NotificationCenter.featuredEmojiDidLoad : NotificationCenter.featuredStickersDidLoad);
+            });
+            return;
+        }
         if (loadingFeaturedStickers[emoji ? 1 : 0]) {
             return;
         }
@@ -8869,6 +8917,10 @@ public class MediaDataController extends BaseController {
     }
 
     public void preloadPremiumPreviewStickers() {
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            previewStickersLoading = false;
+            return;
+        }
         if (previewStickersLoading || !premiumPreviewStickers.isEmpty()) {
             for (int i = 0; i < Math.min(premiumPreviewStickers.size(), 3); i++) {
                 TLRPC.Document document = premiumPreviewStickers.get(i == 2 ? premiumPreviewStickers.size() - 1 : i);
@@ -10317,6 +10369,10 @@ public class MediaDataController extends BaseController {
     public SearchStickersKey searchStickers(boolean emojis, String lang_code, String q, Utilities.Callback<ArrayList<TLRPC.Document>> whenDone, boolean next) {
         if (whenDone == null) return null;
         final SearchStickersKey key = new SearchStickersKey(emojis, lang_code, q);
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            AndroidUtilities.runOnUIThread(() -> whenDone.run(new ArrayList<>()));
+            return key;
+        }
         SearchStickersResult cached = searchStickerResults.get(key);
         if ((cached == null || cached.next_offset != null && next) && !loadingSearchStickersKeys.containsKey(key)) {
             loadingSearchStickersKeys.put(key, 0);
@@ -10364,14 +10420,22 @@ public class MediaDataController extends BaseController {
     }
 
     public void searchStickerSets(boolean emojis, String query, Utilities.Callback<ArrayList<TLRPC.StickerSetCovered>> callback) {
+        if (callback == null) {
+            return;
+        }
+        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+            AndroidUtilities.runOnUIThread(() -> callback.run(new ArrayList<>()));
+            return;
+        }
+        final String safeQuery = query == null ? "" : query;
         TLMethod<TLRPC.messages_FoundStickerSets> r;
         if (emojis) {
             TLRPC.TL_messages_searchEmojiStickerSets req = new TLRPC.TL_messages_searchEmojiStickerSets();
-            req.q = query;
+            req.q = safeQuery;
             r = req;
         } else {
             TLRPC.TL_messages_searchStickerSets req = new TLRPC.TL_messages_searchStickerSets();
-            req.q = query;
+            req.q = safeQuery;
             r = req;
         }
 

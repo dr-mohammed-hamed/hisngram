@@ -930,6 +930,11 @@ public class TrendingStickersLayout extends FrameLayout implements NotificationC
         }
 
         public void loadMoreStickerSets() {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                loadingMore = false;
+                endReached = true;
+                return;
+            }
             if (!loaded || loadingMore || endReached) {
                 return;
             }

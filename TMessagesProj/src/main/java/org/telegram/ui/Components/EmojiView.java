@@ -959,7 +959,7 @@ public class EmojiView extends FrameLayout implements
             });
             box.addView(clear, LayoutHelper.createFrame(36, 36, Gravity.RIGHT | Gravity.TOP));
 
-            if (type != 1 || allowAnimatedEmoji && UserConfig.getInstance(UserConfig.selectedAccount).isPremium()) {
+            if (!org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() && (type != 1 || allowAnimatedEmoji && UserConfig.getInstance(UserConfig.selectedAccount).isPremium())) {
                 categoriesListView = new StickerCategoriesListView(context, null, type == 0 ? StickerCategoriesListView.CategoriesType.STICKERS : StickerCategoriesListView.CategoriesType.DEFAULT, resourcesProvider) {
                     @Override
                     public void selectCategory(int categoryIndex) {
@@ -2520,7 +2520,9 @@ public class EmojiView extends FrameLayout implements
 
                 if (stickersSearchField != null && stickersSearchField.isCategorySelected()) {
                     stickersSearchField.search(null, false);
-                    stickersSearchField.categoriesListView.selectCategory(null);
+                    if (stickersSearchField.categoriesListView != null) {
+                        stickersSearchField.categoriesListView.selectCategory(null);
+                    }
                 }
 
                 if (page == recentTabNum) {
@@ -8368,6 +8370,11 @@ public class EmojiView extends FrameLayout implements
                 searchRunnable = new SearchRunnable() {
                     @Override
                     public void loadNext() {
+                        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                            isCompleted = true;
+                            emojiSearchField.showProgress(false);
+                            return;
+                        }
                         if (isLoading()) {
                             return;
                         }
@@ -8408,6 +8415,10 @@ public class EmojiView extends FrameLayout implements
                             final ArrayList<EmojiPackInfo> packsResult2 = new ArrayList<>();
                             Utilities.doCallbacks(
                                     next -> {
+                                        if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                                            next.run();
+                                            return;
+                                        }
                                         MediaDataController.getInstance(currentAccount).searchStickerSets(true, query, stickers -> {
                                             for (TLRPC.StickerSetCovered fav : stickers) {
                                                 ArrayList<TLRPC.Document> documents = null;
@@ -8488,7 +8499,7 @@ public class EmojiView extends FrameLayout implements
                                     next.run();
                                 },
                                 next -> {
-                                    if (ConnectionsManager.getInstance(currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
+                                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() || ConnectionsManager.getInstance(currentAccount).getConnectionState() != ConnectionsManager.ConnectionStateConnected) {
                                         next.run();
                                         return;
                                     }
@@ -8527,7 +8538,7 @@ public class EmojiView extends FrameLayout implements
                             );
 
                         };
-                        if (Emoji.fullyConsistsOfEmojis(query)) {
+                        if (!org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled() && Emoji.fullyConsistsOfEmojis(query)) {
                             StickerCategoriesListView.search.fetch(UserConfig.selectedAccount, query, list -> {
                                 if (list != null) {
                                     documentIds.addAll(list.document_id);
@@ -8544,6 +8555,10 @@ public class EmojiView extends FrameLayout implements
         }
 
         private void searchEmoji(Runnable finish, ArrayList<MediaDataController.KeywordResult> searchResult, boolean next) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                finish.run();
+                return;
+            }
             final String[] newLanguage = lastSearchKeyboardLanguage;
             final String lang_code = newLanguage == null || newLanguage.length == 0 ? "" : newLanguage[0];
             final String query = lastSearchEmojiString;
@@ -9473,6 +9488,10 @@ public class EmojiView extends FrameLayout implements
             }
 
             private void searchStickerSetsByName(Runnable finished) {
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    finished.run();
+                    return;
+                }
                 MediaDataController.getInstance(currentAccount).searchStickerSets(false, query, stickers -> {
                     for (TLRPC.StickerSetCovered fav : stickers) {
                         ArrayList<TLRPC.Document> documents = null;
@@ -9499,6 +9518,11 @@ public class EmojiView extends FrameLayout implements
             }
 
             private void searchStickerSets(Runnable finished, boolean next) {
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    isCompleted = true;
+                    finished.run();
+                    return;
+                }
                 final String[] newLanguage = AndroidUtilities.getCurrentKeyboardLanguage();
                 final String lang_code = newLanguage == null || newLanguage.length == 0 ? "" : newLanguage[0];
                 MediaDataController.getInstance(currentAccount).searchStickers(false, lang_code, query, stickers -> {
@@ -9521,6 +9545,10 @@ public class EmojiView extends FrameLayout implements
             }
 
             private void searchStickers(Runnable finished) {
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    finished.run();
+                    return;
+                }
                 if (Emoji.fullyConsistsOfEmojis(searchQuery)) {
                     final TLRPC.TL_messages_getStickers req2 = new TLRPC.TL_messages_getStickers();
                     req2.emoticon = query;
@@ -9617,6 +9645,11 @@ public class EmojiView extends FrameLayout implements
 
             @Override
             public void loadNext() {
+                if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                    isCompleted = true;
+                    stickersSearchField.showProgress(false);
+                    return;
+                }
                 if (isLoading()) {
                     return;
                 }

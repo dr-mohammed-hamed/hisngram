@@ -1158,6 +1158,23 @@ public class EmojiBottomSheet extends BottomSheet implements NotificationCenter.
                     return;
                 }
                 if (currentType == PAGE_TYPE_STICKERS && Emoji.fullyConsistsOfEmojis(query)) {
+                    if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                        itemsCount = 0;
+                        documents.clear();
+                        documentIds.clear();
+                        positionToSection.clear();
+                        stickerSets.clear();
+                        itemsCount++; // pan
+                        documents.add(null);
+                        documentIds.add(0L);
+                        activeQuery = query;
+                        notifyDataSetChanged();
+
+                        listView.scrollToPosition(0, 0);
+                        searchField.showProgress(false);
+                        tabsStrip.showSelected(false);
+                        return;
+                    }
                     final TLRPC.TL_messages_getStickers req = new TLRPC.TL_messages_getStickers();
                     req.emoticon = query;
                     req.hash = 0;
@@ -2578,6 +2595,14 @@ public class EmojiBottomSheet extends BottomSheet implements NotificationCenter.
         }
 
         public void checkCategoriesView(int type, boolean greeting) {
+            if (org.telegram.messenger.puregram.PuregramBridge.isGlobalSearchDisabled()) {
+                if (categoriesListView != null) {
+                    box.removeView(categoriesListView);
+                    categoriesListView = null;
+                    categoriesListViewType = -1;
+                }
+                return;
+            }
             if (categoriesListViewType == type && categoriesListView != null) return;
             if (categoriesListView != null) {
                 box.removeView(categoriesListView);
