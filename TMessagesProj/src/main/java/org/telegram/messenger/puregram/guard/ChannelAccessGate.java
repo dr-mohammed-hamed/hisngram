@@ -148,7 +148,7 @@ public final class ChannelAccessGate {
             return Verdict.REVIEW;
         }
         if (status == ChannelStatus.ALLOWED) {
-            return mgr.isVerdictFresh(botId) ? Verdict.ALLOWED : Verdict.SYNCING;
+            return mgr.isVerdictFresh(botId, username) ? Verdict.ALLOWED : Verdict.SYNCING;
         }
         return Verdict.UNKNOWN;
     }
@@ -206,7 +206,7 @@ public final class ChannelAccessGate {
             return Verdict.REVIEW;
         }
         if (status == ChannelStatus.ALLOWED) {
-            return mgr.isVerdictFresh(canonicalId) ? Verdict.ALLOWED : Verdict.SYNCING;
+            return mgr.isVerdictFresh(canonicalId, username) ? Verdict.ALLOWED : Verdict.SYNCING;
         }
         return Verdict.UNKNOWN;
     }

@@ -3,6 +3,8 @@ package org.telegram.messenger.puregram.guard;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import androidx.annotation.Nullable;
+
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
@@ -236,7 +238,7 @@ public final class ContentGuardManager {
         }
 
         if (username != null && !username.isEmpty()) {
-            String lower = username.toLowerCase();
+            String lower = username.toLowerCase(java.util.Locale.ROOT);
             if (Boolean.TRUE.equals(reviewUserFlags.get(lower))) {
                 return false;
             }
@@ -276,7 +278,7 @@ public final class ContentGuardManager {
         }
 
         if (username != null && !username.isEmpty()) {
-            String lower = username.toLowerCase();
+            String lower = username.toLowerCase(java.util.Locale.ROOT);
             if (Boolean.TRUE.equals(reviewUserFlags.get(lower))) {
                 return ChannelStatus.REVIEW;
             }
@@ -293,7 +295,7 @@ public final class ContentGuardManager {
         // Fresh non-review verdict wins over any prior REVIEW flag (cloud-wins).
         reviewFlags.remove(channelId);
         if (username != null && !username.isEmpty()) {
-            String lower = username.toLowerCase();
+            String lower = username.toLowerCase(java.util.Locale.ROOT);
             usernameAccessCache.put(lower, allowed);
             reviewUserFlags.remove(lower);
         }
@@ -327,7 +329,7 @@ public final class ContentGuardManager {
         accessCache.put(canonicalId, false);
         verdictTimestamp.put(canonicalId, now);
         if (username != null && !username.isEmpty()) {
-            String lower = username.toLowerCase();
+            String lower = username.toLowerCase(java.util.Locale.ROOT);
             reviewUserFlags.put(lower, true);
             usernameAccessCache.put(lower, false);
         }
@@ -354,7 +356,7 @@ public final class ContentGuardManager {
         if (userRules != null && !userRules.isEmpty()) {
             for (String u : userRules.keySet()) {
                 if (u != null) {
-                    reviewUserFlags.remove(u.toLowerCase());
+                    reviewUserFlags.remove(u.toLowerCase(java.util.Locale.ROOT));
                 }
             }
             usernameAccessCache.putAll(userRules);
@@ -388,7 +390,7 @@ public final class ContentGuardManager {
         if (reviewUsernames != null && !reviewUsernames.isEmpty()) {
             for (String u : reviewUsernames) {
                 if (u == null || u.isEmpty()) continue;
-                String lower = u.toLowerCase();
+                String lower = u.toLowerCase(java.util.Locale.ROOT);
                 reviewUserFlags.put(lower, true);
                 usernameAccessCache.put(lower, false);
                 changed = true;
@@ -435,7 +437,7 @@ public final class ContentGuardManager {
      * the channel as UNKNOWN / SYNCING (fail-closed), never as implicitly allowed.
      */
     public boolean isVerdictFresh(long canonicalId) {
-        if (!accessCache.containsKey(canonicalId)) {
+        if (Boolean.TRUE.equals(reviewFlags.get(canonicalId)) || !Boolean.TRUE.equals(accessCache.get(canonicalId))) {
             return false;
         }
         Long ts = verdictTimestamp.get(canonicalId);
@@ -443,6 +445,33 @@ public final class ContentGuardManager {
             return false;
         }
         return VERDICT_TTL_MS == Long.MAX_VALUE || (System.currentTimeMillis() - ts) <= VERDICT_TTL_MS;
+    }
+
+    /**
+     * Username- and -100-fallback-aware freshness check matching
+     * {@link #getChannelStatus(long, String)} lookup semantics.
+     */
+    public boolean isVerdictFresh(long canonicalId, @Nullable String username) {
+        if (isVerdictFresh(canonicalId)) {
+            return true;
+        }
+        if (canonicalId < 0 && canonicalId > -1000000000000L) {
+            if (isVerdictFresh(-1000000000000L + canonicalId)) {
+                return true;
+            }
+        } else if (canonicalId <= -1000000000000L) {
+            if (isVerdictFresh(canonicalId + 1000000000000L)) {
+                return true;
+            }
+        }
+        if (username != null && !username.isEmpty()) {
+            String lower = username.toLowerCase(java.util.Locale.ROOT);
+            if (!Boolean.TRUE.equals(reviewUserFlags.get(lower)) && Boolean.TRUE.equals(usernameAccessCache.get(lower))) {
+                Long ts = verdictTimestamp.get(canonicalId);
+                return ts != null && (VERDICT_TTL_MS == Long.MAX_VALUE || (System.currentTimeMillis() - ts) <= VERDICT_TTL_MS);
+            }
+        }
+        return false;
     }
 
     private void notifyVerdictChanged(long canonicalId, boolean allowed) {
@@ -482,7 +511,7 @@ public final class ContentGuardManager {
                     boolean allowed = (Boolean) val;
                     if (key.startsWith("rv_user_")) {
                         try {
-                            String u = key.substring(8).toLowerCase();
+                            String u = key.substring(8).toLowerCase(java.util.Locale.ROOT);
                             if (!u.isEmpty() && (Boolean) val) {
                                 reviewUserFlags.putIfAbsent(u, true);
                             }
@@ -518,7 +547,7 @@ public final class ContentGuardManager {
                             }
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("user_")) {
-                        usernameAccessCache.putIfAbsent(key.substring(5).toLowerCase(), allowed);
+                        usernameAccessCache.putIfAbsent(key.substring(5).toLowerCase(java.util.Locale.ROOT), allowed);
                     }
                 }
             }

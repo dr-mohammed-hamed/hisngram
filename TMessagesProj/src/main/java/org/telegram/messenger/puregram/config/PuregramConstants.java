@@ -47,13 +47,14 @@ public final class PuregramConstants {
     public static final int PUREGRAM_DESKTOP_UNIGRAM_API_ID = 20448456;
 
     public static final int MENU_SCAN_CHANNEL_ID = 9991;
+    public static final int MENU_REPORT_CHANNEL_ID = 9992;
 
     /**
      * Clean-verdict floor: a !shouldBan verdict below this confidence (or carrying an
      * empty reason) is treated as UNVERIFIED and routed to fail-closed REVIEW instead
      * of being cached/published as verified-clean (anti-cloud-poisoning guard).
      */
-    public static final int MIN_CLEAN_CONFIDENCE = 50;
+    public static final int MIN_CLEAN_CONFIDENCE = 70;
 
     public static final String DHIKR_TEXT = "سبحان الله • الحمد لله • لا إله إلا الله • الله أكبر";
 

@@ -68,7 +68,7 @@ public class CloudChannelSaver {
         if (result.isFailClosedReview()) {
             ContentGuardManager.getInstance().markReview(channelId, chat.username);
         } else {
-            boolean allowed = !result.shouldBan;
+            boolean allowed = !result.isBanned() && !result.shouldBan;
             ContentGuardManager.getInstance().updateCacheAfterScan(channelId, chat.username, allowed);
         }
 
@@ -104,7 +104,7 @@ public class CloudChannelSaver {
         if (result.isFailClosedReview()) {
             ContentGuardManager.getInstance().markReview(botId, user.username);
         } else {
-            boolean allowed = !result.shouldBan;
+            boolean allowed = !result.isBanned() && !result.shouldBan;
             ContentGuardManager.getInstance().updateCacheAfterScan(botId, user.username, allowed);
         }
 

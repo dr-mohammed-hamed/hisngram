@@ -3,11 +3,19 @@
  * Centralized LLM inspection pipeline, rate-limit resilience, and 7-day persistent cache.
  */
 
-import { D1Database, Env, ILLMProvider, ReviewRequestPayload, ScanPayload, ScanVerdict } from "./types";
+import {
+  D1Database,
+  Env,
+  ILLMProvider,
+  ReviewRequestPayload,
+  ReviewRequestType,
+  ScanPayload,
+  ScanVerdict
+} from "./types";
 import { GroqProvider } from "./providers/GroqProvider";
 import { GeminiProvider } from "./providers/GeminiProvider";
 import { OpenRouterProvider } from "./providers/OpenRouterProvider";
-import { notifyProviderFailure } from "./utils/telegramAlert";
+import { notifyProviderFailure, notifyReviewRequest } from "./utils/telegramAlert";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -17,7 +25,7 @@ const CORS_HEADERS = {
 };
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
-const CHANNELS_CACHE_TTL_MS = 30 * 60 * 1000;
+const CHANNELS_CACHE_TTL_MS = 5 * 60 * 1000;
 const CHANNELS_KV_KEY = "channels_snapshot_v1";
 const CHANNELS_KV_TTL_SECONDS = 1800;
 
@@ -26,34 +34,180 @@ let inFlightChannelsFetch: Promise<{ body: string; cursor: number }> | null = nu
 let channelsCacheEpoch = 0;
 let reviewRequestsSchemaPromise: Promise<void> | null = null;
 
+const ALLOWED_REVIEW_CATEGORIES: Record<ReviewRequestType, ReadonlySet<string>> = {
+  unblock_appeal: new Set([
+    "تعليمية",
+    "دينية / شرعية",
+    "تقنية / برمجة",
+    "أخبار عامة",
+    "عمل / تجارة",
+    "أخرى"
+  ]),
+  violation_report: new Set([
+    "محتوى غير لائق / إباحي",
+    "محتوى إيحائي / مثير",
+    "رقص / تبرج",
+    "احتيال / نصب",
+    "أخرى"
+  ])
+};
+
+const MAX_REVIEW_REASON_LENGTH = 300;
+const MIN_CLEAN_CONFIDENCE = 70;
+
+function isAdminReviewed(reviewedBy: string | null | undefined): boolean {
+  return (reviewedBy || "").trim().toUpperCase().startsWith("ADMIN");
+}
+
+function normalizeReviewReason(raw: string): string {
+  return raw
+    .replace(/[\p{Cc}\p{Cf}]/gu, "")
+    .replace(/[\p{Z}\s]+/gu, " ")
+    .trim()
+    .slice(0, MAX_REVIEW_REASON_LENGTH);
+}
+
+function isRetryableSqliteLockError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return /locked|busy/i.test(msg);
+}
+
+async function runWithBusyRetry<T>(fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      return await fn();
+    } catch (err: unknown) {
+      lastErr = err;
+      if (!isRetryableSqliteLockError(err) || attempt + 1 >= maxAttempts) {
+        throw err;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
 function ensureReviewRequestsSchema(db: D1Database): Promise<void> {
   if (!reviewRequestsSchemaPromise) {
-    reviewRequestsSchemaPromise = db
-      .batch([
-        db.prepare(`
+    reviewRequestsSchemaPromise = runWithBusyRetry(async () => {
+      await db
+        .prepare(`
           CREATE TABLE IF NOT EXISTS ReviewRequests (
-            channel_id TEXT PRIMARY KEY,
+            channel_id TEXT NOT NULL,
             numeric_id INTEGER NOT NULL,
             title TEXT,
             username TEXT,
             current_status TEXT NOT NULL DEFAULT 'review',
             ai_reason TEXT,
+            request_type TEXT NOT NULL DEFAULT 'unblock_appeal',
+            user_category TEXT DEFAULT '',
+            user_reason TEXT DEFAULT '',
             request_count INTEGER NOT NULL DEFAULT 1,
             status TEXT NOT NULL DEFAULT 'pending',
             created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY (channel_id, request_type)
           )
-        `),
+        `)
+        .run();
+
+      const tableInfo = await db
+        .prepare("PRAGMA table_info(ReviewRequests)")
+        .all<{ name: string; pk: number }>();
+      const columns = tableInfo.results || [];
+      const existingColumns = new Set(columns.map((col) => col.name.toLowerCase()));
+      const pkCount = columns.filter((col) => col.pk > 0).length;
+
+      if (pkCount < 2) {
+        const requestTypeExpr = existingColumns.has("request_type")
+          ? "COALESCE(NULLIF(request_type, ''), 'unblock_appeal')"
+          : "'unblock_appeal'";
+        const userCategoryExpr = existingColumns.has("user_category")
+          ? "COALESCE(user_category, '')"
+          : "''";
+        const userReasonExpr = existingColumns.has("user_reason")
+          ? "COALESCE(user_reason, '')"
+          : "''";
+
+        await db.batch([
+          db.prepare("DROP TABLE IF EXISTS ReviewRequests_new"),
+          db.prepare(`
+            CREATE TABLE ReviewRequests_new (
+              channel_id TEXT NOT NULL,
+              numeric_id INTEGER NOT NULL,
+              title TEXT,
+              username TEXT,
+              current_status TEXT NOT NULL DEFAULT 'review',
+              ai_reason TEXT,
+              request_type TEXT NOT NULL DEFAULT 'unblock_appeal',
+              user_category TEXT DEFAULT '',
+              user_reason TEXT DEFAULT '',
+              request_count INTEGER NOT NULL DEFAULT 1,
+              status TEXT NOT NULL DEFAULT 'pending',
+              created_at INTEGER NOT NULL,
+              updated_at INTEGER NOT NULL,
+              PRIMARY KEY (channel_id, request_type)
+            )
+          `),
+          db.prepare(`
+            INSERT OR IGNORE INTO ReviewRequests_new (
+              channel_id, numeric_id, title, username, current_status, ai_reason,
+              request_type, user_category, user_reason, request_count, status, created_at, updated_at
+            )
+            SELECT
+              channel_id, numeric_id, title, username, current_status, ai_reason,
+              ${requestTypeExpr}, ${userCategoryExpr}, ${userReasonExpr},
+              request_count, status, created_at, updated_at
+            FROM ReviewRequests
+          `),
+          db.prepare("DROP TABLE ReviewRequests"),
+          db.prepare("ALTER TABLE ReviewRequests_new RENAME TO ReviewRequests")
+        ]);
+      } else {
+        const migrations: Array<{ name: string; sql: string }> = [
+          {
+            name: "request_type",
+            sql: "ALTER TABLE ReviewRequests ADD COLUMN request_type TEXT NOT NULL DEFAULT 'unblock_appeal'"
+          },
+          {
+            name: "user_category",
+            sql: "ALTER TABLE ReviewRequests ADD COLUMN user_category TEXT DEFAULT ''"
+          },
+          {
+            name: "user_reason",
+            sql: "ALTER TABLE ReviewRequests ADD COLUMN user_reason TEXT DEFAULT ''"
+          }
+        ];
+
+        for (const migration of migrations) {
+          if (!existingColumns.has(migration.name)) {
+            try {
+              await db.prepare(migration.sql).run();
+            } catch (alterErr: unknown) {
+              const msg = alterErr instanceof Error ? alterErr.message : String(alterErr);
+              if (!/duplicate column name/i.test(msg)) {
+                throw alterErr;
+              }
+            }
+          }
+        }
+      }
+
+      await db.batch([
         db.prepare(`
           CREATE INDEX IF NOT EXISTS idx_review_requests_status_count
             ON ReviewRequests(status, request_count DESC, updated_at DESC)
+        `),
+        db.prepare(`
+          CREATE INDEX IF NOT EXISTS idx_review_requests_type_status
+            ON ReviewRequests(request_type, status, request_count DESC, updated_at DESC)
         `)
-      ])
-      .then(() => undefined)
-      .catch((err) => {
-        reviewRequestsSchemaPromise = null;
-        throw err;
-      });
+      ]);
+    }).catch((err) => {
+      reviewRequestsSchemaPromise = null;
+      throw err;
+    });
   }
   return reviewRequestsSchemaPromise;
 }
@@ -98,7 +252,16 @@ export default {
           status: "online",
           engine: "Cloudflare Workers + D1",
           version: "2.2.0",
-          features: ["inspect", "cache", "multi-provider-pipeline", "3-provider-cascade", "review-request"],
+          features: [
+            "inspect",
+            "cache",
+            "multi-provider-pipeline",
+            "3-provider-cascade",
+            "review-request",
+            "violation-report",
+            "admin-lock",
+            "review-telegram-alerts"
+          ],
           providers: ["Groq", "Gemini", "OpenRouter"]
         });
       }
@@ -111,22 +274,64 @@ export default {
           return jsonResponse({ error: "Unauthorized: Invalid or missing Bearer token" }, 401);
         }
 
-        const payload = (await request.json()) as ScanPayload;
+        let payload: ScanPayload;
+        try {
+          payload = (await request.json()) as ScanPayload;
+        } catch {
+          return jsonResponse({ error: "Invalid JSON body" }, 400);
+        }
         if (!payload || !payload.channelId) {
           return jsonResponse({ error: "Missing required parameter: channelId" }, 400);
         }
 
-        const channelIdStr = String(payload.channelId).trim();
-        const numericChannelId = Number(channelIdStr);
-        if (!/^-?\d+$/.test(channelIdStr) || !Number.isSafeInteger(numericChannelId)) {
-          return jsonResponse({ error: "Invalid parameter: channelId must be a safe integer" }, 400);
+        const rawChannelIdStr = String(payload.channelId).trim();
+        const numericChannelId = Number(rawChannelIdStr);
+        if (!/^-?\d+$/.test(rawChannelIdStr) || !Number.isSafeInteger(numericChannelId) || numericChannelId === 0) {
+          return jsonResponse({ error: "Invalid parameter: channelId must be a non-zero safe integer" }, 400);
+        }
+        const channelIdStr = String(numericChannelId);
+
+        // 2a-0. Admin Decision Lock Check (takes precedence even when forceRescan is true)
+        type ExistingChannelLockRow = {
+          status: string;
+          ban_reason: string | null;
+          confidence_score: number | null;
+          evidence_summary: string | null;
+          reviewed_by: string | null;
+        };
+        const existingChannel = await env.DB.prepare(
+          "SELECT status, ban_reason, confidence_score, evidence_summary, reviewed_by FROM channels WHERE channel_id = ?"
+        ).bind(numericChannelId).first<ExistingChannelLockRow>();
+
+        if (existingChannel && isAdminReviewed(existingChannel.reviewed_by)) {
+          const lockedStatusRaw = (existingChannel.status || "").trim().toLowerCase();
+          const lockedStatus = lockedStatusRaw === "allowed"
+            ? "allowed"
+            : (lockedStatusRaw === "review" ? "review" : "blocked");
+          const lockedIsBanned = lockedStatus !== "allowed";
+          const lockedConfidence = lockedStatus === "review"
+            ? Math.min(existingChannel.confidence_score ?? 70, 79)
+            : (existingChannel.confidence_score ?? 100);
+          return jsonResponse({
+            success: true,
+            verdictStatus: lockedStatus,
+            verdict: {
+              shouldBan: lockedIsBanned,
+              reason: existingChannel.ban_reason || "",
+              confidence: lockedConfidence,
+              details: existingChannel.evidence_summary || "قرار إداري معتمد ومقفول ضد التعديل التلقائي.",
+              detectedContent: lockedIsBanned ? ["قرار إداري معتمد"] : []
+            },
+            providerUsed: "ADMIN_LOCK",
+            cacheHit: true
+          });
         }
 
         // 2a. Check D1 Centralized Cache (Permanent Cache unless forceRescan is requested)
         type CachedVerdictRow = {
           verdict: string;
           reason: string;
-          confidence: number;
+          confidence: number | null;
           details: string;
           scanned_at: number;
         };
@@ -135,18 +340,29 @@ export default {
         ).bind(channelIdStr).first<CachedVerdictRow>();
 
         if (cachedRow && !payload.forceRescan) {
-          const verdictLower = cachedRow.verdict.toLowerCase();
-          const isBanned = verdictLower === "blocked" || verdictLower === "review";
+          const verdictLower = (cachedRow.verdict || "").trim().toLowerCase();
+          let verdictStatus = verdictLower === "allowed"
+            ? "allowed"
+            : (verdictLower === "review" ? "review" : "blocked");
+          const rawConfidence = cachedRow.confidence ?? (verdictStatus === "allowed" ? 0 : (verdictStatus === "review" ? 70 : 100));
+          const cleanReason = (cachedRow.reason || "").trim();
+          // Fail-closed floor for cached non-admin "allowed" verdicts
+          if (verdictStatus === "allowed" && (rawConfidence < MIN_CLEAN_CONFIDENCE || !cleanReason)) {
+            verdictStatus = "review";
+          }
+          const isBanned = verdictStatus === "blocked" || verdictStatus === "review";
+          const safeConfidence = verdictStatus === "review" ? Math.min(rawConfidence, 79) : rawConfidence;
           const cachedVerdict: ScanVerdict = {
             shouldBan: isBanned,
             reason: cachedRow.reason || "",
-            confidence: cachedRow.confidence || (isBanned ? 100 : 90),
+            confidence: safeConfidence,
             details: cachedRow.details || "Restored from Cloudflare D1 central cache.",
             detectedContent: isBanned ? ["محتوى محظور (سجل D1 المحفوظ)"] : []
           };
 
           return jsonResponse({
             success: true,
+            verdictStatus,
             verdict: cachedVerdict,
             providerUsed: "D1_CACHE",
             cacheHit: true
@@ -227,12 +443,18 @@ export default {
           const now = Date.now();
           const verdictStatus = finalVerdict.shouldBan
             ? (finalVerdict.confidence >= 80 ? "blocked" : "review")
-            : (finalVerdict.confidence < 70 || !finalVerdict.reason?.trim() ? "review" : "allowed");
+            : (finalVerdict.confidence < MIN_CLEAN_CONFIDENCE || !finalVerdict.reason?.trim() ? "review" : "allowed");
 
+          // Atomic Admin Decision Lock guard to close TOCTOU window during LLM scan
           const verdictStmt = env.DB.prepare(`
             INSERT INTO ChannelVerdicts (
               channel_id, username, verdict, reason, confidence, details, scanned_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            )
+            SELECT ?, ?, ?, ?, ?, ?, ?
+            WHERE NOT EXISTS (
+              SELECT 1 FROM channels
+              WHERE channel_id = ? AND UPPER(TRIM(COALESCE(reviewed_by, ''))) LIKE 'ADMIN%'
+            )
             ON CONFLICT(channel_id) DO UPDATE SET
               username = excluded.username,
               verdict = excluded.verdict,
@@ -240,6 +462,10 @@ export default {
               confidence = excluded.confidence,
               details = excluded.details,
               scanned_at = excluded.scanned_at
+            WHERE NOT EXISTS (
+              SELECT 1 FROM channels
+              WHERE channel_id = ? AND UPPER(TRIM(COALESCE(reviewed_by, ''))) LIKE 'ADMIN%'
+            )
           `).bind(
             channelIdStr,
             payload.username || "",
@@ -247,7 +473,9 @@ export default {
             finalVerdict.reason || "",
             finalVerdict.confidence,
             finalVerdict.details || "",
-            now
+            now,
+            numericChannelId,
+            numericChannelId
           );
 
           const channelStmt = env.DB.prepare(`
@@ -262,6 +490,7 @@ export default {
               evidence_summary = excluded.evidence_summary,
               reviewed_by = excluded.reviewed_by,
               updated_at = excluded.updated_at
+            WHERE UPPER(TRIM(COALESCE(channels.reviewed_by, ''))) NOT LIKE 'ADMIN%'
           `).bind(
             numericChannelId,
             payload.username || "",
@@ -273,7 +502,37 @@ export default {
             now
           );
 
-          await env.DB.batch([verdictStmt, channelStmt]);
+          const batchResults = await env.DB.batch([verdictStmt, channelStmt]);
+          const channelWriteChanges = Number(batchResults[1]?.meta?.changes ?? 0);
+          if (channelWriteChanges === 0) {
+            const lockedNow = await env.DB.prepare(
+              "SELECT status, ban_reason, confidence_score, evidence_summary, reviewed_by FROM channels WHERE channel_id = ?"
+            ).bind(numericChannelId).first<ExistingChannelLockRow>();
+            if (lockedNow && isAdminReviewed(lockedNow.reviewed_by)) {
+              const lockedStatusRaw = (lockedNow.status || "").trim().toLowerCase();
+              const lockedStatus = lockedStatusRaw === "allowed"
+                ? "allowed"
+                : (lockedStatusRaw === "review" ? "review" : "blocked");
+              const lockedIsBanned = lockedStatus !== "allowed";
+              const lockedConfidence = lockedStatus === "review"
+                ? Math.min(lockedNow.confidence_score ?? 70, 79)
+                : (lockedNow.confidence_score ?? 100);
+              return jsonResponse({
+                success: true,
+                verdictStatus: lockedStatus,
+                verdict: {
+                  shouldBan: lockedIsBanned,
+                  reason: lockedNow.ban_reason || "",
+                  confidence: lockedConfidence,
+                  details: lockedNow.evidence_summary || "قرار إداري معتمد ومقفول ضد التعديل التلقائي.",
+                  detectedContent: lockedIsBanned ? ["قرار إداري معتمد"] : []
+                },
+                providerUsed: "ADMIN_LOCK",
+                cacheHit: true
+              });
+            }
+          }
+
           channelsCacheEpoch++;
           channelsListCache = null;
           inFlightChannelsFetch = null;
@@ -287,6 +546,7 @@ export default {
 
           return jsonResponse({
             success: true,
+            verdictStatus,
             verdict: finalVerdict,
             providerUsed,
             cacheHit: false
@@ -326,17 +586,31 @@ export default {
           return jsonResponse({ error: "Missing required parameter: channelId" }, 400);
         }
 
-        const channelIdStr = String(payload.channelId).trim();
-        const numericChannelId = Number(channelIdStr);
-        if (!/^-?\d+$/.test(channelIdStr) || !Number.isSafeInteger(numericChannelId)) {
-          return jsonResponse({ error: "Invalid parameter: channelId must be a safe integer" }, 400);
+        const rawChannelIdStr = String(payload.channelId).trim();
+        const numericChannelId = Number(rawChannelIdStr);
+        if (!/^-?\d+$/.test(rawChannelIdStr) || !Number.isSafeInteger(numericChannelId) || numericChannelId === 0) {
+          return jsonResponse({ error: "Invalid parameter: channelId must be a non-zero safe integer" }, 400);
         }
+        const channelIdStr = String(numericChannelId);
+
+        const rawRequestType =
+          payload.requestType === undefined || payload.requestType === null || String(payload.requestType).trim() === ""
+            ? "unblock_appeal"
+            : String(payload.requestType).trim().toLowerCase();
+        if (rawRequestType !== "unblock_appeal" && rawRequestType !== "violation_report") {
+          return jsonResponse(
+            { error: "Invalid parameter: requestType must be unblock_appeal or violation_report" },
+            400
+          );
+        }
+        const requestType: ReviewRequestType = rawRequestType;
 
         const existingChannel = await env.DB.prepare(
-          "SELECT status FROM channels WHERE channel_id = ?"
-        ).bind(numericChannelId).first<{ status: string }>();
+          "SELECT status, ban_reason FROM channels WHERE channel_id = ?"
+        ).bind(numericChannelId).first<{ status: string; ban_reason: string | null }>();
+        const dbStatus = (existingChannel?.status ?? "").trim().toLowerCase();
 
-        if (existingChannel?.status === "allowed") {
+        if (requestType === "unblock_appeal" && dbStatus === "allowed") {
           return jsonResponse({
             success: true,
             alreadyAllowed: true,
@@ -344,41 +618,119 @@ export default {
           });
         }
 
+        if (requestType === "violation_report" && dbStatus === "blocked") {
+          return jsonResponse({
+            success: true,
+            alreadyBlocked: true,
+            message: "هذه القناة محظورة بالفعل."
+          });
+        }
+
         await ensureReviewRequestsSchema(env.DB);
 
-        const title = (payload.title ?? "").trim().slice(0, 150);
-        const username = (payload.username ?? "").trim().replace(/^@+/, "").slice(0, 100);
-        const reason = (payload.reason ?? "").trim().slice(0, 300);
-        const rawStatus = (payload.currentStatus ?? "").trim().toLowerCase();
-        const currentStatus = rawStatus === "blocked" ? "blocked" : "review";
+        const title = (typeof payload.title === "string" ? payload.title : "").trim().slice(0, 150);
+        const username = (typeof payload.username === "string" ? payload.username : "")
+          .trim()
+          .replace(/^@+/, "")
+          .slice(0, 100);
+        const category = (typeof payload.category === "string" ? payload.category : "").trim().slice(0, 80);
+        if (category && !ALLOWED_REVIEW_CATEGORIES[requestType].has(category)) {
+          return jsonResponse({ error: "Invalid parameter: category is not recognized" }, 400);
+        }
+        const rawUserReason =
+          typeof payload.userReason === "string" && payload.userReason.trim()
+            ? payload.userReason
+            : (typeof payload.reason === "string" ? payload.reason : "");
+        const userReason = normalizeReviewReason(rawUserReason);
+        const compactNoWs = userReason.replace(/\s+/g, "").toLowerCase();
+        const uniqueChars = new Set(Array.from(compactNoWs)).size;
+        const hasRepeatedSpam = /(.)\1{5,}/u.test(compactNoWs);
+        if (userReason.length < 15 || uniqueChars < 4 || hasRepeatedSpam) {
+          return jsonResponse(
+            { error: "يرجى كتابة سبب واضح وصحيح لا يقل عن 15 حرفاً." },
+            400
+          );
+        }
+        const aiReason = (existingChannel?.ban_reason ?? "").trim().slice(0, 300);
+
+        const rawStatus = (typeof payload.currentStatus === "string" ? payload.currentStatus : "")
+          .trim()
+          .toLowerCase();
+        const currentStatus =
+          dbStatus === "blocked" || dbStatus === "allowed" || dbStatus === "review"
+            ? dbStatus
+            : (rawStatus === "blocked" ? "blocked" : (rawStatus === "allowed" ? "allowed" : "review"));
         const now = Date.now();
 
-        await env.DB.prepare(`
+        const upsertRow = await env.DB.prepare(`
           INSERT INTO ReviewRequests (
-            channel_id, numeric_id, title, username, current_status, ai_reason, request_count, status, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?)
-          ON CONFLICT(channel_id) DO UPDATE SET
+            channel_id, numeric_id, title, username, current_status, ai_reason,
+            request_type, user_category, user_reason, request_count, status, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'pending', ?, ?)
+          ON CONFLICT(channel_id, request_type) DO UPDATE SET
             title = COALESCE(NULLIF(excluded.title, ''), ReviewRequests.title),
             username = COALESCE(NULLIF(excluded.username, ''), ReviewRequests.username),
             current_status = excluded.current_status,
             ai_reason = COALESCE(NULLIF(excluded.ai_reason, ''), ReviewRequests.ai_reason),
-            request_count = CASE WHEN ReviewRequests.status = 'resolved' THEN 1 ELSE ReviewRequests.request_count + 1 END,
+            user_category = CASE
+              WHEN ReviewRequests.status = 'resolved'
+              THEN excluded.user_category
+              ELSE COALESCE(NULLIF(excluded.user_category, ''), ReviewRequests.user_category)
+            END,
+            user_reason = CASE
+              WHEN ReviewRequests.status = 'resolved'
+              THEN excluded.user_reason
+              ELSE COALESCE(NULLIF(excluded.user_reason, ''), ReviewRequests.user_reason)
+            END,
+            request_count = CASE
+              WHEN ReviewRequests.status = 'resolved'
+              THEN 1
+              ELSE ReviewRequests.request_count + 1
+            END,
             status = 'pending',
             updated_at = excluded.updated_at
+          RETURNING request_count
         `).bind(
           channelIdStr,
           numericChannelId,
           title,
           username,
           currentStatus,
-          reason,
+          aiReason,
+          requestType,
+          category,
+          userReason,
           now,
           now
-        ).run();
+        ).first<{ request_count: number }>();
+
+        const requestCount = upsertRow?.request_count ?? 1;
+
+        ctx.waitUntil(
+          notifyReviewRequest(env, {
+            channelId: channelIdStr,
+            numericId: numericChannelId,
+            title,
+            username,
+            currentStatus,
+            requestType,
+            category,
+            userReason,
+            aiReason,
+            requestCount
+          })
+        );
+
+        const message =
+          requestType === "violation_report"
+            ? "تم استلام بلاغ المخالفة بنجاح وسيتم مراجعته."
+            : "تم استلام طلب المراجعة اليدوية بنجاح.";
 
         return jsonResponse({
           success: true,
-          message: "تم استلام طلب المراجعة اليدوية بنجاح."
+          message,
+          requestType,
+          requestCount
         });
       }
 
@@ -547,19 +899,56 @@ export default {
           return jsonResponse({ error: "Unauthorized" }, 401);
         }
 
-        const body = (await request.json()) as any;
-        const channelId = body.channel_id;
+        let body: any;
+        try {
+          body = await request.json();
+        } catch {
+          return jsonResponse({ error: "Invalid JSON body" }, 400);
+        }
+        const channelId = body?.channel_id;
         if (channelId === undefined || channelId === null || channelId === "") {
           return jsonResponse({ error: "channel_id is required" }, 400);
         }
 
-        const username = body.username || "";
-        const status = body.status || "allowed";
-        const banReason = body.ban_reason || "";
-        const confidence = typeof body.confidence_score === "number" ? body.confidence_score : 0.0;
-        const evidence = body.evidence_summary || "";
-        const reviewedBy = body.reviewed_by || "AI";
+        const rawChannelIdStr = String(channelId).trim();
+        const numericId = Number(rawChannelIdStr);
+        if (!/^-?\d+$/.test(rawChannelIdStr) || !Number.isSafeInteger(numericId) || numericId === 0) {
+          return jsonResponse({ error: "channel_id must be a non-zero safe integer" }, 400);
+        }
+        const channelIdStr = String(numericId);
+
+        const username = typeof body.username === "string" ? body.username : "";
+        const rawStatus = typeof body.status === "string" ? body.status.trim().toLowerCase() : "allowed";
+        if (rawStatus !== "allowed" && rawStatus !== "blocked" && rawStatus !== "review") {
+          return jsonResponse({ error: "status must be allowed, blocked, or review" }, 400);
+        }
+        const status = rawStatus;
+        const banReason = typeof body.ban_reason === "string" ? body.ban_reason : "";
+        const rawConfidence = typeof body.confidence_score === "number" && Number.isFinite(body.confidence_score)
+          ? body.confidence_score
+          : 0.0;
+        const confidence = Math.max(0, Math.min(100, rawConfidence));
+        const evidence = typeof body.evidence_summary === "string" ? body.evidence_summary : "";
+        const reviewedBy =
+          typeof body.reviewed_by === "string" && body.reviewed_by.trim()
+            ? body.reviewed_by.trim()
+            : "AI";
+        // Never allow app-facing callers sharing APP_SHARED_SECRET to spoof ADMIN privileges
+        const safeReviewedBy = isAdminReviewed(reviewedBy) ? "AI" : reviewedBy;
         const updatedAt = Date.now();
+
+        const existingChannel = await env.DB.prepare(
+          "SELECT status, reviewed_by FROM channels WHERE channel_id = ?"
+        ).bind(numericId).first<{ status: string; reviewed_by: string | null }>();
+
+        if (existingChannel && isAdminReviewed(existingChannel.reviewed_by)) {
+          return jsonResponse({
+            success: true,
+            lockedByAdmin: true,
+            channel_id: numericId,
+            status: existingChannel.status
+          });
+        }
 
         const channelStmt = env.DB.prepare(`
           INSERT INTO channels (
@@ -573,23 +962,29 @@ export default {
             evidence_summary = excluded.evidence_summary,
             reviewed_by = excluded.reviewed_by,
             updated_at = excluded.updated_at
+          WHERE UPPER(TRIM(COALESCE(channels.reviewed_by, ''))) NOT LIKE 'ADMIN%'
         `).bind(
-          channelId,
+          numericId,
           username,
           status,
           banReason,
           confidence,
           evidence,
-          reviewedBy,
+          safeReviewedBy,
           updatedAt
         );
 
-        // Keep ChannelVerdicts synchronized so /inspect cache reflects manual/legacy updates
+        // Keep ChannelVerdicts synchronized while respecting Admin Decision Lock atomically
         const mappedVerdict = status === "allowed" ? "allowed" : (status === "review" ? "review" : "blocked");
         const verdictStmt = env.DB.prepare(`
           INSERT INTO ChannelVerdicts (
             channel_id, username, verdict, reason, confidence, details, scanned_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?)
+          )
+          SELECT ?, ?, ?, ?, ?, ?, ?
+          WHERE NOT EXISTS (
+            SELECT 1 FROM channels
+            WHERE channel_id = ? AND UPPER(TRIM(COALESCE(reviewed_by, ''))) LIKE 'ADMIN%'
+          )
           ON CONFLICT(channel_id) DO UPDATE SET
             username = excluded.username,
             verdict = excluded.verdict,
@@ -597,17 +992,36 @@ export default {
             confidence = excluded.confidence,
             details = excluded.details,
             scanned_at = excluded.scanned_at
+          WHERE NOT EXISTS (
+            SELECT 1 FROM channels
+            WHERE channel_id = ? AND UPPER(TRIM(COALESCE(reviewed_by, ''))) LIKE 'ADMIN%'
+          )
         `).bind(
-          String(channelId),
+          channelIdStr,
           username,
           mappedVerdict,
           banReason,
           Math.round(confidence),
           evidence,
-          updatedAt
+          updatedAt,
+          numericId,
+          numericId
         );
 
-        await env.DB.batch([channelStmt, verdictStmt]);
+        const batchResults = await env.DB.batch([channelStmt, verdictStmt]);
+        if (Number(batchResults[0]?.meta?.changes ?? 0) === 0) {
+          const lockedNow = await env.DB.prepare(
+            "SELECT status, reviewed_by FROM channels WHERE channel_id = ?"
+          ).bind(numericId).first<{ status: string; reviewed_by: string | null }>();
+          if (lockedNow && isAdminReviewed(lockedNow.reviewed_by)) {
+            return jsonResponse({
+              success: true,
+              lockedByAdmin: true,
+              channel_id: numericId,
+              status: lockedNow.status
+            });
+          }
+        }
         channelsCacheEpoch++;
         channelsListCache = null;
         inFlightChannelsFetch = null;
@@ -619,7 +1033,7 @@ export default {
           );
         }
 
-        return jsonResponse({ success: true, channel_id: channelId, status });
+        return jsonResponse({ success: true, channel_id: numericId, status });
       }
 
       return jsonResponse({ error: "Not Found" }, 404);

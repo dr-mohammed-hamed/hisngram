@@ -4055,7 +4055,7 @@ public class ChatActivity extends BaseFragment implements
         actionBar.setActionBarMenuOnItemClick(new ActionBar.ActionBarMenuOnItemClick() {
             @Override
             public void onItemClick(final int id) {
-                if (org.telegram.messenger.puregram.PuregramBridge.onMenuItemClick(id, ChatActivity.this, currentChat)) {
+                if (org.telegram.messenger.puregram.PuregramBridge.onMenuItemClick(id, ChatActivity.this, currentChat, currentUser)) {
                     return;
                 }
                 if (id == -1) {
@@ -4665,7 +4665,7 @@ public class ChatActivity extends BaseFragment implements
                 userFull = getMessagesController().getUserFull(currentUser.id);
             }
             headerItem = menu.addItem(chat_menu_options, otherIcon);
-            org.telegram.messenger.puregram.PuregramBridge.addScanMenuItem(headerItem, currentChat);
+            org.telegram.messenger.puregram.PuregramBridge.addPuregramMenuItems(headerItem, currentChat, currentUser);
             headerItem.setSubMenuDelegate(new ActionBarMenuItem.ActionBarSubMenuItemDelegate() {
                 @Override
                 public void onShowSubMenu() {

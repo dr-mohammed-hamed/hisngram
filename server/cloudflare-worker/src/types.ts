@@ -53,6 +53,9 @@ export interface Env {
   OPENROUTER_MODEL?: string;
   ALERT_BOT_TOKEN?: string;
   ALERT_CHAT_ID?: string;
+  REVIEW_BOT_TOKEN?: string;
+  REVIEW_CHAT_ID?: string;
+  ADMIN_DASHBOARD_URL?: string;
 }
 
 export interface ScanPayload {
@@ -77,12 +80,17 @@ export interface ScanVerdict {
   detectedContent: string[];
 }
 
+export type ReviewRequestType = "unblock_appeal" | "violation_report";
+
 export interface ReviewRequestPayload {
   channelId: string;
   title?: string;
   username?: string;
   currentStatus?: string;
   reason?: string;
+  requestType?: ReviewRequestType | string;
+  category?: string;
+  userReason?: string;
 }
 
 export interface ILLMProvider {

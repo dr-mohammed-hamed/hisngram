@@ -11,6 +11,7 @@ import android.widget.TextView;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
+import org.telegram.messenger.puregram.guard.PuregramReviewPolicy;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.Components.LayoutHelper;
 
@@ -156,6 +157,11 @@ public class PuregramGateView extends FrameLayout {
             reviewRequestButton.setContentDescription("تم إرسال طلب المراجعة");
             reviewRequestButton.setAlpha(0.65f);
             reviewRequestButton.setEnabled(false);
+        } else if (!PuregramReviewPolicy.canSubmitToday()) {
+            reviewRequestButton.setText("طلب مراجعة يدوية");
+            reviewRequestButton.setContentDescription("طلب مراجعة يدوية — استنفدت الحد اليومي");
+            reviewRequestButton.setAlpha(0.85f);
+            reviewRequestButton.setEnabled(true);
         } else {
             reviewRequestButton.setText("طلب مراجعة يدوية");
             reviewRequestButton.setContentDescription("طلب مراجعة يدوية");
@@ -183,6 +189,10 @@ public class PuregramGateView extends FrameLayout {
 
     public void setVerdictText(boolean blocked) {
         setVerdict(blocked ? ChannelAccessGate.Verdict.BLOCKED : ChannelAccessGate.Verdict.UNKNOWN);
+    }
+
+    public long getCanonicalId() {
+        return currentCanonicalId;
     }
 
     public void setCanonicalId(long canonicalId) {

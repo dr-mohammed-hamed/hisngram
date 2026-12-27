@@ -4,6 +4,7 @@ import org.telegram.messenger.puregram.config.PuregramConstants;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class ChannelScanResult {
     public boolean shouldBan;
@@ -21,6 +22,13 @@ public class ChannelScanResult {
      */
     public boolean savedInCloudByGateway = false;
 
+    /**
+     * Explicit verdict status returned by Cloudflare Worker D1 ("blocked" | "review" | "allowed").
+     * When non-empty and recognized, client classification honors this first to stay in lockstep
+     * with the server verdict.
+     */
+    public String serverVerdictStatus = "";
+
     public ChannelScanResult() {}
 
     public static ChannelScanResult error(String error) {
@@ -32,12 +40,37 @@ public class ChannelScanResult {
         return res;
     }
 
+    private String normalizedServerVerdict() {
+        if (serverVerdictStatus == null) {
+            return "";
+        }
+        String s = serverVerdictStatus.trim().toLowerCase(Locale.ROOT);
+        if ("blocked".equals(s) || "review".equals(s) || "allowed".equals(s)) {
+            return s;
+        }
+        return "";
+    }
+
     public boolean isBanned() {
-        return !hasError && shouldBan && confidence >= 80;
+        if (hasError) {
+            return false;
+        }
+        String server = normalizedServerVerdict();
+        if (!server.isEmpty()) {
+            return "blocked".equals(server);
+        }
+        return shouldBan && confidence >= 80;
     }
 
     public boolean isReview() {
-        return !hasError && shouldBan && confidence < 80;
+        if (hasError) {
+            return false;
+        }
+        String server = normalizedServerVerdict();
+        if (!server.isEmpty()) {
+            return "review".equals(server);
+        }
+        return shouldBan && confidence < 80;
     }
 
     /**
@@ -47,7 +80,14 @@ public class ChannelScanResult {
      * 10-24 incident class where failed/unsure scans were cloud-published clean.
      */
     public boolean isUnverified() {
-        return !hasError && !shouldBan
+        if (hasError) {
+            return false;
+        }
+        String server = normalizedServerVerdict();
+        if (!server.isEmpty() && (!"allowed".equals(server) || "ADMIN_LOCK".equals(provider))) {
+            return false;
+        }
+        return !shouldBan
                 && (confidence < PuregramConstants.MIN_CLEAN_CONFIDENCE
                     || reason == null || reason.trim().isEmpty());
     }

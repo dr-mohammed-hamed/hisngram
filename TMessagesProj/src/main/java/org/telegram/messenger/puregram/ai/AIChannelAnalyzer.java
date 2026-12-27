@@ -208,6 +208,7 @@ public class AIChannelAnalyzer {
                     result.confidence = v.optInt("confidence", 0);
                     result.details = v.optString("details", "");
                     result.provider = respJson.optString("providerUsed", "Gateway");
+                    result.serverVerdictStatus = respJson.optString("verdictStatus", "");
 
                     JSONArray detected = v.optJSONArray("detectedContent");
                     if (detected != null) {

@@ -11,8 +11,11 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
+import org.telegram.messenger.UserObject;
+import org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager;
 import org.telegram.messenger.puregram.config.PuregramConfig;
 import org.telegram.messenger.puregram.config.PuregramConstants;
+import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
 import org.telegram.messenger.puregram.model.ChannelStatus;
 import org.telegram.messenger.puregram.guard.PuregramSessionSentinel;
@@ -394,19 +397,67 @@ public final class PuregramBridge {
         fragment.showDialog(builder.create());
     }
 
-    // 4. زر الفحص في القائمة العلوية
+    // 4. أزرار الفحص والإبلاغ في القائمة العلوية
     public static void addScanMenuItem(ActionBarMenuItem headerItem, TLRPC.Chat chat) {
         if (headerItem != null && chat != null) {
-            boolean isChannel = ChatObject.isChannel(chat);
+            TLRPC.Chat effective = ChannelAccessGate.resolveEffectiveChat(chat);
+            boolean isBroadcastChannel = effective != null && ChatObject.isChannelAndNotMegaGroup(effective);
             headerItem.addSubItem(PuregramConstants.MENU_SCAN_CHANNEL_ID, R.drawable.msg_info,
-                    isChannel ? "فحص القناة بالذكاء الاصطناعي" : "فحص الجروب بالذكاء الاصطناعي");
+                    isBroadcastChannel ? "فحص القناة بالذكاء الاصطناعي" : "فحص المجموعة بالذكاء الاصطناعي");
+        }
+    }
+
+    public static void addPuregramMenuItems(ActionBarMenuItem headerItem, TLRPC.Chat chat, TLRPC.User user) {
+        if (headerItem == null) {
+            return;
+        }
+        if (chat != null) {
+            addScanMenuItem(headerItem, chat);
+            if (ChannelAccessGate.isChatInScope(chat)) {
+                TLRPC.Chat effective = ChannelAccessGate.resolveEffectiveChat(chat);
+                long canonicalId = ChannelAccessGate.canonicalIdForChat(chat);
+                String effectiveUsername = effective != null ? effective.username : chat.username;
+                if (canonicalId != 0 && ChannelAccessGate.decide(canonicalId, effectiveUsername, chat) == ChannelAccessGate.Verdict.ALLOWED) {
+                    boolean isBroadcastChannel = effective != null && ChatObject.isChannelAndNotMegaGroup(effective);
+                    headerItem.addSubItem(PuregramConstants.MENU_REPORT_CHANNEL_ID, R.drawable.msg_report,
+                            isBroadcastChannel ? "إبلاغ عن قناة مخالفة" : "إبلاغ عن مجموعة مخالفة");
+                }
+            }
+        } else if (user != null && ChannelAccessGate.isBotInScope(user)) {
+            long botId = ChannelAccessGate.canonicalIdForBot(user);
+            if (botId != 0 && ChannelAccessGate.decideBot(botId, user.username, user) == ChannelAccessGate.Verdict.ALLOWED) {
+                headerItem.addSubItem(PuregramConstants.MENU_REPORT_CHANNEL_ID, R.drawable.msg_report, "إبلاغ عن بوت مخالف");
+            }
         }
     }
 
     public static boolean onMenuItemClick(int id, BaseFragment fragment, TLRPC.Chat chat) {
+        return onMenuItemClick(id, fragment, chat, null);
+    }
+
+    public static boolean onMenuItemClick(int id, BaseFragment fragment, TLRPC.Chat chat, TLRPC.User user) {
         if (id == PuregramConstants.MENU_SCAN_CHANNEL_ID && fragment != null && chat != null) {
             PuregramScanUIHelper.startScan(fragment, chat);
             return true;
+        }
+        if (id == PuregramConstants.MENU_REPORT_CHANNEL_ID && fragment != null) {
+            if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
+                TLRPC.Chat effective = ChannelAccessGate.resolveEffectiveChat(chat);
+                long canonicalId = ChannelAccessGate.canonicalIdForChat(chat);
+                if (canonicalId != 0 && effective != null) {
+                    String entityLabel = ChatObject.isChannelAndNotMegaGroup(effective) ? "القناة" : "المجموعة";
+                    PuregramReviewRequestManager.handleReportButtonClick(
+                            fragment, canonicalId, entityLabel, effective.title, effective.username);
+                }
+                return true;
+            } else if (chat == null && user != null && ChannelAccessGate.isBotInScope(user)) {
+                long botId = ChannelAccessGate.canonicalIdForBot(user);
+                if (botId != 0) {
+                    PuregramReviewRequestManager.handleReportButtonClick(
+                            fragment, botId, "البوت", UserObject.getUserName(user), user.username);
+                }
+                return true;
+            }
         }
         return false;
     }
