@@ -79,15 +79,22 @@ public final class ChannelAccessGate {
      * Never matches users / secret chats.
      */
     public static boolean isChatInScope(TLRPC.Chat chat) {
+        return isChatInScope(org.telegram.messenger.UserConfig.selectedAccount, chat);
+    }
+
+    /**
+     * Account-scoped variant of {@link #isChatInScope(TLRPC.Chat)} to prevent
+     * cross-account races when called from background queues or non-selected account cells.
+     */
+    public static boolean isChatInScope(int account, TLRPC.Chat chat) {
         if (chat == null) {
             return false;
         }
-        TLRPC.Chat effective = resolveEffectiveChat(chat);
+        TLRPC.Chat effective = resolveEffectiveChat(account, chat);
         if (effective == null) {
             return false;
         }
         try {
-            int account = org.telegram.messenger.UserConfig.selectedAccount;
             long commId = org.telegram.messenger.puregram.config.PuregramConfig.getInstance().getCommunityChannelId(account);
             if (commId != 0 && (effective.id == commId || chat.id == commId)) {
                 return false;
@@ -163,10 +170,17 @@ public final class ChannelAccessGate {
      * it auto-bans and syncs to cloud if not already blocked, then returns BLOCKED immediately.
      */
     public static Verdict decide(long canonicalId, String username, TLRPC.Chat chat) {
+        return decide(org.telegram.messenger.UserConfig.selectedAccount, canonicalId, username, chat);
+    }
+
+    /**
+     * Account-scoped variant of {@link #decide(long, String, TLRPC.Chat)}.
+     */
+    public static Verdict decide(int account, long canonicalId, String username, TLRPC.Chat chat) {
         if (chat != null) {
-            TLRPC.Chat effective = resolveEffectiveChat(chat);
+            TLRPC.Chat effective = resolveEffectiveChat(account, chat);
             if (effective != null && effective != chat) {
-                canonicalId = canonicalIdForChat(effective);
+                canonicalId = canonicalIdForChat(account, effective);
                 username = effective.username;
                 chat = effective;
             }
@@ -206,6 +220,13 @@ public final class ChannelAccessGate {
      * falls back to the raw {@code migrated_to.channel_id} otherwise.
      */
     public static TLRPC.Chat resolveEffectiveChat(TLRPC.Chat chat) {
+        return resolveEffectiveChat(org.telegram.messenger.UserConfig.selectedAccount, chat);
+    }
+
+    /**
+     * Account-scoped variant of {@link #resolveEffectiveChat(TLRPC.Chat)}.
+     */
+    public static TLRPC.Chat resolveEffectiveChat(int account, TLRPC.Chat chat) {
         if (chat == null) {
             return null;
         }
@@ -213,7 +234,6 @@ public final class ChannelAccessGate {
             if (chat.migrated_to != null && chat.migrated_to.channel_id != 0) {
                 long newId = chat.migrated_to.channel_id;
                 try {
-                    int account = org.telegram.messenger.UserConfig.selectedAccount;
                     org.telegram.messenger.MessagesController mc =
                             org.telegram.messenger.MessagesController.getInstance(account);
                     if (mc != null) {
@@ -229,7 +249,6 @@ public final class ChannelAccessGate {
                     if (chat.linked_monoforum_id != 0) {
                         PuregramMonoforumGate.registerMonoforumParent(chat.id, chat.linked_monoforum_id);
                     }
-                    int account = org.telegram.messenger.UserConfig.selectedAccount;
                     org.telegram.messenger.MessagesController mc =
                             org.telegram.messenger.MessagesController.getInstance(account);
                     if (mc != null) {
@@ -259,6 +278,13 @@ public final class ChannelAccessGate {
      * {@link #toCanonicalId(long, boolean)}. Never throws; returns 0 on null input.
      */
     public static long canonicalIdForChat(TLRPC.Chat chat) {
+        return canonicalIdForChat(org.telegram.messenger.UserConfig.selectedAccount, chat);
+    }
+
+    /**
+     * Account-scoped variant of {@link #canonicalIdForChat(TLRPC.Chat)}.
+     */
+    public static long canonicalIdForChat(int account, TLRPC.Chat chat) {
         if (chat == null) {
             return 0;
         }
@@ -266,7 +292,7 @@ public final class ChannelAccessGate {
             PuregramMonoforumGate.registerMonoforumParent(chat.id, chat.linked_monoforum_id);
             return toCanonicalId(chat.linked_monoforum_id, true);
         }
-        TLRPC.Chat effective = resolveEffectiveChat(chat);
+        TLRPC.Chat effective = resolveEffectiveChat(account, chat);
         if (effective == null) {
             return 0;
         }

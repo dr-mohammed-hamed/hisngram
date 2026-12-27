@@ -34,7 +34,8 @@ public class ForegroundColorSpanThemable extends CharacterStyle implements Updat
 
     @Override
     public void updateDrawState(@NonNull TextPaint textPaint) {
-        color = Theme.multAlpha(Theme.getColor(colorKey, resourcesProvider), alpha);
+        float paintAlpha = textPaint.getAlpha() / 255f;
+        color = Theme.multAlpha(Theme.getColor(colorKey, resourcesProvider), alpha * paintAlpha);
         if (textPaint.getColor() != color) {
             textPaint.setColor(color);
         }

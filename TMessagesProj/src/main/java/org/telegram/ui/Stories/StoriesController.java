@@ -3220,6 +3220,12 @@ public class StoriesController {
 
                     AndroidUtilities.cancelRunOnUIThread(super.notify);
                     AndroidUtilities.runOnUIThread(super.notify);
+                } else {
+                    this.count = messageObjects.size();
+                    last_offset = null;
+                    this.loading = false;
+                    AndroidUtilities.cancelRunOnUIThread(super.notify);
+                    AndroidUtilities.runOnUIThread(super.notify);
                 }
             }));
 

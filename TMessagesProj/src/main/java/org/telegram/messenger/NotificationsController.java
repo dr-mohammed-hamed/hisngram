@@ -1122,6 +1122,7 @@ public class NotificationsController extends BaseController implements Notificat
             boolean allowPinned = preferences.getBoolean("PinnedMessages", true);
             int popup = 0;
             boolean hasScheduled = false;
+            MessageObject firstAddedMessage = null;
 
             for (int a = 0; a < messageObjects.size(); a++) {
                 MessageObject messageObject = messageObjects.get(a);
@@ -1132,6 +1133,9 @@ public class NotificationsController extends BaseController implements Notificat
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("skipped message because 1");
                     }
+                    continue;
+                }
+                if (org.telegram.messenger.puregram.PuregramBridge.shouldSuppressNotification(currentAccount, messageObject)) {
                     continue;
                 }
                 if (messageObject.isStoryPush || messageObject.isLiveStoryPush || messageObject.isStoryReactionPush || messageObject.isStoryMentionPush) {
@@ -1261,6 +1265,9 @@ public class NotificationsController extends BaseController implements Notificat
                     personalCount++;
                 }
                 added = true;
+                if (firstAddedMessage == null) {
+                    firstAddedMessage = messageObject;
+                }
 
                 boolean isChat = DialogObject.isChatDialog(dialogId);
                 int index = settingsCache.indexOfKey(dialogId);
@@ -1349,7 +1356,7 @@ public class NotificationsController extends BaseController implements Notificat
                     if (BuildVars.LOGS_ENABLED) {
                         FileLog.d("NotificationsController processNewMessages: added branch");
                     }
-                    MessageObject messageObject = messageObjects.get(0);
+                    MessageObject messageObject = firstAddedMessage != null ? firstAddedMessage : messageObjects.get(0);
                     long dialog_id = messageObject.getDialogId();
                     long topicId = MessageObject.getTopicId(currentAccount, messageObject.messageOwner, getMessagesController().isForum(dialog_id));
                     Boolean isChannel;
@@ -1423,6 +1430,9 @@ public class NotificationsController extends BaseController implements Notificat
 
     private void appendMessage(MessageObject messageObject) {
         if (org.telegram.messenger.puregram.guard.PuregramMonoforumGate.shouldSuppressMonoforumNotification(currentAccount, messageObject)) {
+            return;
+        }
+        if (org.telegram.messenger.puregram.PuregramBridge.shouldSuppressNotification(currentAccount, messageObject)) {
             return;
         }
         for (int i = 0; i < pushMessages.size(); i++) {

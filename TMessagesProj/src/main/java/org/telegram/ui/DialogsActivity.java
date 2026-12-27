@@ -2832,6 +2832,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
 
 
     private NotificationCenter.ObserversGroup observersGroup;
+    private boolean pendingPuregramVerdictRefresh;
+    private boolean puregramRefreshScheduled;
+    private final Runnable puregramRefreshRunnable = () -> {
+        puregramRefreshScheduled = false;
+        if (isPaused) {
+            pendingPuregramVerdictRefresh = true;
+            return;
+        }
+        updateVisibleRows(0, false);
+    };
 
     @Override
     public boolean onFragmentCreate() {
@@ -2892,6 +2902,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
 
         observersGroup = getNotificationCenter().createObserversGroup(this);
+        observersGroup.addGlobal(NotificationCenter.puregramVerdictChanged);
 
         if (searchString == null) {
             currentConnectionState = getConnectionsManager().getConnectionState();
@@ -3078,6 +3089,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             observersGroup.removeAllObservers();
             observersGroup = null;
         }
+        AndroidUtilities.cancelRunOnUIThread(puregramRefreshRunnable);
+        puregramRefreshScheduled = false;
+        pendingPuregramVerdictRefresh = false;
 
         if (commentView != null) {
             commentView.onDestroy();
@@ -7217,6 +7231,9 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         if (searchIsShowed) {
             AndroidUtilities.requestAdjustResize(getParentActivity(), classGuid);
         }
+        if (pendingPuregramVerdictRefresh) {
+            pendingPuregramVerdictRefresh = false;
+        }
         updateVisibleRows(0, false);
         updateProxyButton(false, true);
         updateStoriesVisibility(false);
@@ -10564,6 +10581,13 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             slowedReloadAfterDialogClick = false;
         } else if (id == NotificationCenter.topicsDidLoaded) {
             updateVisibleRows(0);
+        } else if (id == NotificationCenter.puregramVerdictChanged) {
+            if (isPaused) {
+                pendingPuregramVerdictRefresh = true;
+            } else if (!puregramRefreshScheduled) {
+                puregramRefreshScheduled = true;
+                AndroidUtilities.runOnUIThread(puregramRefreshRunnable, 32);
+            }
         } else if (id == NotificationCenter.chatInfoDidLoad) {
             TLRPC.ChatFull chatFull = (TLRPC.ChatFull) args[0];
             if (communityId == chatFull.id) {
@@ -11304,7 +11328,11 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             for (int a = 0; a < count; a++) {
                 View child = list.getChildAt(a);
                 if (child instanceof DialogCell) {
-                    if (searchViewPager == null || list.getAdapter() != searchViewPager.dialogsSearchAdapter) {
+                    if (searchViewPager != null && list.getAdapter() == searchViewPager.dialogsSearchAdapter) {
+                        if (mask == 0) {
+                            ((DialogCell) child).update(0, animated);
+                        }
+                    } else {
                         DialogCell cell = (DialogCell) child;
                         if ((mask & MessagesController.UPDATE_MASK_REORDER) != 0) {
                             cell.onReorderStateChanged(actionBar.isActionModeShowed(), true);

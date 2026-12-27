@@ -98,6 +98,23 @@ public final class PuregramMonoforumGate {
         return 0;
     }
 
+    public static long getParentChannelIdNoDisk(int account, long dialogId) {
+        if (dialogId >= 0) {
+            return 0;
+        }
+        long chatId = -dialogId;
+        Long cachedParent = monoforumToParentMap.get(chatId);
+        if (cachedParent != null && cachedParent != 0) {
+            return cachedParent;
+        }
+        MessagesController mc = MessagesController.getInstance(account);
+        TLRPC.Chat chat = mc != null ? mc.getChat(chatId) : null;
+        if (chat != null) {
+            return getParentChannelId(account, chat);
+        }
+        return 0;
+    }
+
     /**
      * Resolves the canonical ID for filtering: if dialogId represents a Monoforum,
      * returns the canonical ID of the parent channel. Otherwise returns the standard canonical ID.
@@ -107,6 +124,21 @@ public final class PuregramMonoforumGate {
             return dialogId;
         }
         long parentId = getParentChannelId(account, dialogId);
+        if (parentId != 0) {
+            return ChannelAccessGate.toCanonicalId(parentId, true);
+        }
+        return ChannelAccessGate.toCanonicalId(dialogId, true);
+    }
+
+    /**
+     * RAM-only variant of {@link #resolveParentCanonicalId(int, long)} for shared
+     * background queues (e.g. {@code notificationsQueue}) that must never block on SQLite.
+     */
+    public static long resolveParentCanonicalIdNoDisk(int account, long dialogId) {
+        if (dialogId >= 0) {
+            return dialogId;
+        }
+        long parentId = getParentChannelIdNoDisk(account, dialogId);
         if (parentId != 0) {
             return ChannelAccessGate.toCanonicalId(parentId, true);
         }

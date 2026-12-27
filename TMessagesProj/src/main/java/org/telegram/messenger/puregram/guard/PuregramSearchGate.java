@@ -4,6 +4,7 @@ import org.telegram.messenger.puregram.PuregramBridge;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_bots;
+import org.telegram.tgnet.tl.TL_stories;
 
 /**
  * PuregramSearchGate: central choke-point for global search blocking.
@@ -20,8 +21,21 @@ public final class PuregramSearchGate {
         return object instanceof TLRPC.TL_messages_searchGlobal
                 || object instanceof TLRPC.TL_contacts_search
                 || object instanceof TLRPC.TL_channels_searchPosts
+                || object instanceof TL_stories.TL_stories_searchPosts
                 || object instanceof TLRPC.TL_contacts_getSponsoredPeers
                 || object instanceof TL_bots.getPopularAppBots;
+    }
+
+    public static boolean isMiniAppWebViewRequest(TLObject object) {
+        return object instanceof TLRPC.TL_messages_requestWebView
+                || object instanceof TLRPC.TL_messages_requestAppWebView
+                || object instanceof TLRPC.TL_messages_requestSimpleWebView
+                || object instanceof TLRPC.TL_messages_requestMainWebView
+                || object instanceof TLRPC.TL_messages_prolongWebView
+                || object instanceof TLRPC.TL_messages_sendWebViewData
+                || object instanceof TLRPC.TL_messages_sendWebViewResultMessage
+                || object instanceof TL_bots.invokeWebViewCustomMethod
+                || object instanceof TL_bots.checkDownloadFileParams;
     }
 
     public static boolean isInlineBotRequest(TLObject object) {
@@ -55,7 +69,7 @@ public final class PuregramSearchGate {
     }
 
     public static boolean shouldBlock(TLObject object) {
-        if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
+        if (PuregramBridge.areMiniAppsDisabled() && (object instanceof TL_bots.getPopularAppBots || isMiniAppWebViewRequest(object))) {
             return true;
         }
         if (PuregramBridge.areInlineBotsDisabled() && isInlineBotRequest(object)) {
@@ -71,8 +85,10 @@ public final class PuregramSearchGate {
         err.code = 400;
         if (isInlineBotRequest(object)) {
             err.text = "INLINE_BOTS_DISABLED";
-        } else if (PuregramBridge.areMiniAppsDisabled() && object instanceof TL_bots.getPopularAppBots) {
+        } else if (PuregramBridge.areMiniAppsDisabled() && (object instanceof TL_bots.getPopularAppBots || isMiniAppWebViewRequest(object))) {
             err.text = "MINI_APPS_DISABLED";
+        } else if (object instanceof TL_stories.TL_stories_searchPosts) {
+            err.text = "STORIES_SEARCH_DISABLED";
         } else if (isStickerOrEmojiGlobalDiscoveryRequest(object)) {
             err.text = "STICKER_EMOJI_GLOBAL_SEARCH_DISABLED";
         } else {

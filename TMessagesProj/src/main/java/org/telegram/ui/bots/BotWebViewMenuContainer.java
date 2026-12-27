@@ -890,6 +890,15 @@ public class BotWebViewMenuContainer extends FrameLayout implements Notification
      * Shows menu for the bot
      */
     public void show(int currentAccount, long botId, String botUrl) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            boolean wasDismissed = dismissed;
+            dismissed = true;
+            setVisibility(GONE);
+            if (!wasDismissed && globalOnDismissListener != null) {
+                globalOnDismissListener.run();
+            }
+            return;
+        }
         dismissed = false;
         if (this.currentAccount != currentAccount || this.botId != botId || !Objects.equals(this.botUrl, botUrl)) {
             isLoaded = false;
@@ -948,6 +957,12 @@ public class BotWebViewMenuContainer extends FrameLayout implements Notification
     }
 
     private void loadWebView() {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            if (progressView != null) {
+                progressView.setVisibility(GONE);
+            }
+            return;
+        }
 //        if (loadedResponse != null) {
 //            processResponse(loadedResponse);
 //            return;

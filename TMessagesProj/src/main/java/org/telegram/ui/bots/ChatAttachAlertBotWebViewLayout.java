@@ -490,6 +490,15 @@ public class ChatAttachAlertBotWebViewLayout extends ChatAttachAlert.AttachAlert
     }
 
     public void requestWebView(int currentAccount, long peerId, long botId, boolean silent, int replyToMsgId, String startCommand, long monoforumTopicId) {
+        if (org.telegram.messenger.puregram.PuregramBridge.areMiniAppsDisabled()) {
+            if (progressView != null) {
+                progressView.setVisibility(View.GONE);
+            }
+            if (parentAlert != null) {
+                parentAlert.dismiss();
+            }
+            return;
+        }
         this.currentAccount = currentAccount;
         this.peerId = peerId;
         this.botId = botId;

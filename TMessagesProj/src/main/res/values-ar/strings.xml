@@ -1254,4 +1254,8 @@
     <string name="HisnBatteryOptDialogMessage">لضمان وصول الرسائل والمكالمات فوراً دون تأخير، يرجى استثناء حِصن جرام من قيود توفير البطارية في الخلفية.</string>
     <string name="HisnBatteryOptAllowNow">السماح الآن</string>
     <string name="HisnBatteryOptLater">لاحقاً</string>
+    <string name="PuregramDialogStatusBlocked">محظور بواسطة الحماية</string>
+    <string name="PuregramDialogStatusReview">قيد المراجعة</string>
+    <string name="PuregramDialogStatusSyncing">جاري التحقق من الحالة...</string>
+    <string name="PuregramDialogStatusUnknown">بانتظار الفحص — اضغط للفحص</string>
 </resources>

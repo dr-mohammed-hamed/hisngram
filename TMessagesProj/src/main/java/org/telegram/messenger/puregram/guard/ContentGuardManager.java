@@ -360,12 +360,9 @@ public final class ContentGuardManager {
             usernameAccessCache.putAll(userRules);
         }
         diskExecutor.execute(this::saveOfflineCache);
-        if (idRules != null) {
-            for (Map.Entry<Long, Boolean> e : idRules.entrySet()) {
-                if (e.getKey() != null && e.getValue() != null) {
-                    notifyVerdictChanged(e.getKey(), e.getValue());
-                }
-            }
+        if (idRules != null && !idRules.isEmpty()) {
+            // Emit a single batch sentinel to avoid flooding the UI thread with one runnable per rule.
+            notifyVerdictChanged(0L, false);
         }
     }
 
@@ -399,12 +396,8 @@ public final class ContentGuardManager {
         }
         if (changed) {
             diskExecutor.execute(this::saveOfflineCache);
-            if (reviewIds != null) {
-                for (Long id : reviewIds) {
-                    if (id != null && id != 0L) {
-                        notifyVerdictChanged(id, false);
-                    }
-                }
+            if (reviewIds != null && !reviewIds.isEmpty()) {
+                notifyVerdictChanged(0L, false);
             }
         }
     }
@@ -491,7 +484,7 @@ public final class ContentGuardManager {
                         try {
                             String u = key.substring(8).toLowerCase();
                             if (!u.isEmpty() && (Boolean) val) {
-                                reviewUserFlags.put(u, true);
+                                reviewUserFlags.putIfAbsent(u, true);
                             }
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("rv_")) {
@@ -500,9 +493,12 @@ public final class ContentGuardManager {
                             if ((Boolean) val) {
                                 Long ts = tsMap.get(id);
                                 if (ts != null && (VERDICT_TTL_MS == Long.MAX_VALUE || now - ts <= VERDICT_TTL_MS)) {
-                                    reviewFlags.put(id, true);
-                                    accessCache.put(id, false);
-                                    verdictTimestamp.put(id, ts);
+                                    // Never overwrite a newer in-memory verdict written before initial disk load completed.
+                                    if (!verdictTimestamp.containsKey(id) && !accessCache.containsKey(id)) {
+                                        reviewFlags.put(id, true);
+                                        accessCache.put(id, false);
+                                        verdictTimestamp.put(id, ts);
+                                    }
                                 }
                             }
                         } catch (Exception ignored) {}
@@ -514,14 +510,15 @@ public final class ContentGuardManager {
                             // UNKNOWN so the gate re-queries instead of trusting stale data.
                             Long ts = tsMap.get(id);
                             if (ts != null && (VERDICT_TTL_MS == Long.MAX_VALUE || now - ts <= VERDICT_TTL_MS)) {
-                                if (!Boolean.TRUE.equals(reviewFlags.get(id))) {
+                                // Never overwrite a newer in-memory verdict (e.g. cold-start native auto-ban).
+                                if (!verdictTimestamp.containsKey(id) && !accessCache.containsKey(id) && !Boolean.TRUE.equals(reviewFlags.get(id))) {
                                     accessCache.put(id, allowed);
+                                    verdictTimestamp.put(id, ts);
                                 }
-                                verdictTimestamp.put(id, ts);
                             }
                         } catch (Exception ignored) {}
                     } else if (key.startsWith("user_")) {
-                        usernameAccessCache.put(key.substring(5).toLowerCase(), allowed);
+                        usernameAccessCache.putIfAbsent(key.substring(5).toLowerCase(), allowed);
                     }
                 }
             }

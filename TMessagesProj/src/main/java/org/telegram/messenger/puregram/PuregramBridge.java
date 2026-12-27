@@ -35,8 +35,22 @@ public final class PuregramBridge {
      * the single source of truth for the pre-open gate. Kept for call-site compatibility.
      */
     public static long toCanonicalDialogId(long id, boolean isChannel) {
+        return toCanonicalDialogId(UserConfig.selectedAccount, id, isChannel);
+    }
+
+    public static long toCanonicalDialogId(int account, long id, boolean isChannel) {
         if (id < 0) {
-            long parentCanonical = org.telegram.messenger.puregram.guard.PuregramMonoforumGate.resolveParentCanonicalId(UserConfig.selectedAccount, id);
+            long parentCanonical = org.telegram.messenger.puregram.guard.PuregramMonoforumGate.resolveParentCanonicalId(account, id);
+            if (parentCanonical != org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel)) {
+                return parentCanonical;
+            }
+        }
+        return org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel);
+    }
+
+    private static long toCanonicalDialogIdNoDisk(int account, long id, boolean isChannel) {
+        if (id < 0) {
+            long parentCanonical = org.telegram.messenger.puregram.guard.PuregramMonoforumGate.resolveParentCanonicalIdNoDisk(account, id);
             if (parentCanonical != org.telegram.messenger.puregram.guard.ChannelAccessGate.toCanonicalId(id, isChannel)) {
                 return parentCanonical;
             }
@@ -165,22 +179,45 @@ public final class PuregramBridge {
      * Checks if a message belongs to a blocked channel or was forwarded from a blocked/reviewed channel.
      */
     public static boolean isMessageFromBlockedSource(MessageObject mo) {
+        int account = (mo != null && mo.currentAccount >= 0) ? mo.currentAccount : UserConfig.selectedAccount;
+        return isMessageFromBlockedSource(account, mo, true, true);
+    }
+
+    public static boolean isMessageFromBlockedSource(int account, @Nullable MessageObject mo) {
+        return isMessageFromBlockedSource(account, mo, true, true);
+    }
+
+    public static boolean isSenderOrForwardFromBlockedSource(int account, @Nullable MessageObject mo) {
+        return isMessageFromBlockedSource(account, mo, false, false);
+    }
+
+    private static boolean isMessageFromBlockedSource(int account, @Nullable MessageObject mo, boolean allowDisk, boolean checkDialogId) {
         if (mo == null || mo.messageOwner == null) return false;
-        long dialogId = mo.getDialogId();
-        if (dialogId > 0 && isBot(dialogId)) {
-            if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null)) {
-                if (!ContentGuardManager.isBypassModeForChannel(dialogId) && !ContentGuardManager.getInstance().isScanning(dialogId)) {
+        if (checkDialogId) {
+            long dialogId = mo.getDialogId();
+            if (dialogId > 0 && isBot(account, dialogId)) {
+                if (isExplicitlyLocked(dialogId, null)) {
                     return true;
                 }
-            }
-        } else if (dialogId < 0) {
-            boolean isChannel = (dialogId <= -1000000000000L)
-                    || (mo.messageOwner != null && mo.messageOwner.peer_id instanceof TLRPC.TL_peerChannel)
-                    || ChatObject.isChannel(-dialogId, mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount);
-            long canonicalId = toCanonicalDialogId(dialogId, isChannel);
-            if (isExplicitlyLocked(canonicalId, null) || !ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null)) {
-                if (!ContentGuardManager.isBypassModeForChannel(canonicalId) && !ContentGuardManager.getInstance().isScanning(canonicalId)) {
+                if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(dialogId, null)) {
+                    if (!ContentGuardManager.isBypassModeForChannel(dialogId) && !ContentGuardManager.getInstance().isScanning(dialogId)) {
+                        return true;
+                    }
+                }
+            } else if (dialogId < 0) {
+                boolean isChannel = (dialogId <= -1000000000000L)
+                        || (mo.messageOwner != null && mo.messageOwner.peer_id instanceof TLRPC.TL_peerChannel)
+                        || ChatObject.isChannel(-dialogId, account);
+                long canonicalId = allowDisk
+                        ? toCanonicalDialogId(account, dialogId, isChannel)
+                        : toCanonicalDialogIdNoDisk(account, dialogId, isChannel);
+                if (isExplicitlyLocked(canonicalId, null)) {
                     return true;
+                }
+                if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(canonicalId, null)) {
+                    if (!ContentGuardManager.isBypassModeForChannel(canonicalId) && !ContentGuardManager.getInstance().isScanning(canonicalId)) {
+                        return true;
+                    }
                 }
             }
         }
@@ -188,9 +225,14 @@ public final class PuregramBridge {
         // Check if message was sent by an unapproved bot inside groups
         if (mo.messageOwner.from_id instanceof TLRPC.TL_peerUser) {
             long fromUserId = mo.messageOwner.from_id.user_id;
-            if (isBot(fromUserId) && !ContentGuardManager.getInstance().isAccessAllowedBlocking(fromUserId, null)) {
-                if (!ContentGuardManager.isBypassModeForChannel(fromUserId) && !ContentGuardManager.getInstance().isScanning(fromUserId)) {
+            if (isBot(account, fromUserId)) {
+                if (isExplicitlyLocked(fromUserId, null)) {
                     return true;
+                }
+                if (!ContentGuardManager.getInstance().isAccessAllowedBlocking(fromUserId, null)) {
+                    if (!ContentGuardManager.isBypassModeForChannel(fromUserId) && !ContentGuardManager.getInstance().isScanning(fromUserId)) {
+                        return true;
+                    }
                 }
             }
         }
@@ -203,7 +245,9 @@ public final class PuregramBridge {
                 channelId = mo.messageOwner.fwd_from.saved_from_peer.channel_id;
             }
             if (channelId != 0) {
-                long canonicalFwdId = toCanonicalDialogId(channelId, true);
+                long canonicalFwdId = allowDisk
+                        ? toCanonicalDialogId(account, channelId, true)
+                        : toCanonicalDialogIdNoDisk(account, channelId, true);
                 org.telegram.messenger.puregram.model.ChannelStatus fwdStatus =
                         ContentGuardManager.getInstance().getChannelStatus(canonicalFwdId, null);
                 if (fwdStatus == org.telegram.messenger.puregram.model.ChannelStatus.ALLOWED) {
@@ -214,15 +258,41 @@ public final class PuregramBridge {
                     return true;
                 }
                 try {
-                    int account = mo.currentAccount >= 0 ? mo.currentAccount : UserConfig.selectedAccount;
                     TLRPC.Chat fwdChat = MessagesController.getInstance(account).getChat(channelId);
                     if (fwdChat != null && TelegramNativeGuardHelper.isNativeViolation(fwdChat)) {
                         return true;
                     }
-                } catch (Exception ignored) {}
+                } catch (Exception e) {
+                    org.telegram.messenger.FileLog.e(e);
+                }
             }
         }
         return false;
+    }
+
+    public static boolean shouldSuppressNotification(int account, @Nullable MessageObject mo) {
+        if (mo == null || mo.messageOwner == null) return false;
+        long dialogId = mo.getDialogId();
+        if (dialogId == 777000) {
+            return false; // Keep Telegram service messages (redacted downstream)
+        }
+        if (dialogId < 0) {
+            try {
+                long commId = PuregramConfig.getInstance().getCommunityChannelId(account);
+                long rawChatId = dialogId <= -1000000000000L ? (-dialogId - 1000000000000L) : -dialogId;
+                TLRPC.Chat chat = MessagesController.getInstance(account).getChat(rawChatId);
+                boolean isCommunityOrOutOfScope = (commId != 0 && rawChatId == commId)
+                        || (chat != null && !org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(account, chat));
+                if (isCommunityOrOutOfScope) {
+                    // Still suppress messages forwarded from blocked sources or sent by unapproved bots.
+                    return isMessageFromBlockedSource(account, mo, false, false);
+                }
+            } catch (Exception e) {
+                org.telegram.messenger.FileLog.e(e);
+                return true; // fail-closed on unexpected error
+            }
+        }
+        return isMessageFromBlockedSource(account, mo, false, true);
     }
 
     // 2. التحقق من أمان تنزيل الوسائط وبث الفيديو المباشر

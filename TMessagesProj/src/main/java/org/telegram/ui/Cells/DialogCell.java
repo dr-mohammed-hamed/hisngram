@@ -165,6 +165,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
     public boolean drawAvatar = true;
     public boolean drawMonoforumAvatar = false;
     private boolean drawCommunityAvatar;
+    private org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict puregramShieldVerdict;
+    private Drawable puregramShieldDrawable;
     private boolean isShareToStoryCell;
     public ShareDialogCell.RepostStoryDrawable repostStoryDrawable;
     public int avatarStart = 11;
@@ -940,6 +942,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         AnimatedEmojiSpan.release(this, animatedEmojiStackName);
         storyParams.onDetachFromWindow();
         canvasButton = null;
+        if (puregramShieldDrawable != null) {
+            puregramShieldDrawable.setCallback(null);
+        }
     }
 
     @Override
@@ -2119,7 +2124,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     drawPollVotesMention = false;
                 } else {
                     final boolean isBlockedMonoforum = chat != null && ChatObject.isMonoForum(chat) && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat);
-                    if (clearingDialog || isBlockedMonoforum) {
+                    final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict puregramVerdict = puregramShieldVerdict;
+                    if (clearingDialog || isBlockedMonoforum || puregramVerdict != null) {
                         drawCount = false;
                         showChecks = false;
                     } else if (unreadCount != 0) {
@@ -2139,6 +2145,13 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     }
                     drawReactionMention = reactionMentionCount > 0;
                     drawPollVotesMention = pollVotesMentionCount > 0;
+                    if (puregramVerdict != null) {
+                        drawMention = false;
+                        drawReactionMention = false;
+                        drawPollVotesMention = false;
+                        countString = null;
+                        mentionString = null;
+                    }
                 }
 
                 if (message.isOut() && draftMessage == null && showChecks && !(message.messageOwner.action instanceof TLRPC.TL_messageActionHistoryClear)) {
@@ -2605,7 +2618,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     messageNameLeft += w;
                 }
             }
-        } else if (allowBotOpenButton && !isFolderCell() && !isForumCell() && !isDialogFolder() && UserObject.isBot(user) && user.bot_has_main_app) {
+        } else if (allowBotOpenButton && puregramShieldVerdict == null && !isFolderCell() && !isForumCell() && !isDialogFolder() && UserObject.isBot(user) && user.bot_has_main_app) {
             setOpenBotButton(true);
             int buttonWidth = (int) (dp(2 * 13) + openButtonText.getCurrentWidth()), p = dp(13);
             messageWidth -= buttonWidth;
@@ -2631,7 +2644,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             drawMention = false;
         }
 
-        drawGramTransfer = !drawError && customDialog == null && !isFolderCell() && !isForumCell() && !isDialogFolder()
+        drawGramTransfer = !drawError && puregramShieldVerdict == null && customDialog == null && !isFolderCell() && !isForumCell() && !isDialogFolder()
             && (unreadCount > 0 || markUnread)
             && message != null && !message.isOutOwner()
             && message.messageOwner.action instanceof TLRPC.TL_messageActionGramTransfer;
@@ -2663,9 +2676,51 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
         }
 
+        final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict puregramPreviewVerdict = puregramShieldVerdict;
+        final boolean puregramMessageBlocked = puregramPreviewVerdict == null
+                && currentDialogFolderId == 0
+                && !drawCommunityAvatar
+                && message != null
+                && org.telegram.messenger.puregram.PuregramBridge.isSenderOrForwardFromBlockedSource(currentAccount, message);
+        if (puregramPreviewVerdict != null) {
+            messageString = org.telegram.messenger.puregram.ui.PuregramDialogUIHelper.getStatusPreviewText(puregramPreviewVerdict, resourcesProvider);
+            messageNameString = null;
+            buttonString = null;
+            setOpenBotButton(false);
+            drawGramTransfer = false;
+            draftMessage = null;
+            draftVoice = false;
+            drawForwardIcon = false;
+            drawGiftIcon = false;
+            thumbsCount = 0;
+            hasVideoThumb = false;
+            showChecks = false;
+            drawCount = false;
+            drawMention = false;
+            drawReactionMention = false;
+            drawPollVotesMention = false;
+            countString = null;
+            mentionString = null;
+            printingString = null;
+            printingStringType = -1;
+            typingString = "";
+            typingLayout = null;
+            updateHelper.typingProgres = 0f;
+            currentMessagePaint = Theme.dialogs_messagePaint[paintIndex];
+            checkMessage = true;
+        } else if (puregramMessageBlocked) {
+            messageString = org.telegram.messenger.puregram.ui.PuregramDialogUIHelper.getStatusPreviewText(org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict.BLOCKED, resourcesProvider);
+            messageNameString = null;
+            drawForwardIcon = false;
+            drawGiftIcon = false;
+            thumbsCount = 0;
+            hasVideoThumb = false;
+            currentMessagePaint = Theme.dialogs_messagePaint[paintIndex];
+            checkMessage = true;
+        }
         if (checkMessage) {
             final boolean isBlockedMonoforum = chat != null && ChatObject.isMonoForum(chat) && !org.telegram.messenger.puregram.guard.PuregramMonoforumGate.isMonoforumAllowed(currentAccount, chat);
-            if (isBlockedMonoforum) {
+            if (isBlockedMonoforum && puregramPreviewVerdict == null) {
                 messageString = "";
                 messageNameString = null;
                 thumbsCount = 0;
@@ -2691,7 +2746,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 mess = AndroidUtilities.replaceTwoNewLinesToOne(mess);
             }
             messageString = Emoji.replaceEmoji(mess, Theme.dialogs_messagePaint[paintIndex].getFontMetricsInt(), false);
-            if (message != null) {
+            if (message != null && puregramPreviewVerdict == null && !puregramMessageBlocked) {
                 CharSequence s = AndroidUtilities.highlightText(messageString, message.highlightedWords, resourcesProvider);
                 if (s != null) {
                     messageString = s;
@@ -2769,6 +2824,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     typingString = TextUtils.ellipsize(typingString, currentMessagePaint, messageWidth - dp(12), TextUtils.TruncateAt.END);
                     typingLayout = new StaticLayout(typingString, Theme.dialogs_messagePrintingPaint[paintIndex], messageWidth, Layout.Alignment.ALIGN_NORMAL, 1.0f, 0.0f, false);
                 }
+            } else {
+                typingLayout = null;
             }
         } catch (Exception e) {
             FileLog.e(e);
@@ -3272,6 +3329,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             }
             drawMonoforumAvatar = false;
             drawCommunityAvatar = false;
+            puregramShieldVerdict = null;
+            puregramShieldDrawable = null;
             avatarImage.setRoundRadius(dp(26));
             drawUnmute = false;
         } else {
@@ -3590,38 +3649,54 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             drawCommunityAvatar = !insideCommunityList && ChatObject.isCommunity(chat) && isDialogCell;
 
             if (currentDialogFolderId != 0) {
+                puregramShieldVerdict = null;
+                puregramShieldDrawable = null;
                 Theme.dialogs_archiveAvatarDrawable.setCallback(this);
                 avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_ARCHIVED);
                 avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
             } else {
-                if (useFromUserAsAvatar && message != null) {
-                    avatarDrawable.setInfo(currentAccount, message.getFromPeerObject());
-                    avatarImage.setForUserOrChat(message.getFromPeerObject(), avatarDrawable);
-                } else if (user != null) {
-                    avatarDrawable.setInfo(currentAccount, user);
-                    if (UserObject.isReplyUser(user)) {
-                        avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_REPLIES);
-                        avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
-                    } else if (UserObject.isAnonymous(user)) {
-                        avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_ANONYMOUS);
-                        avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
-                    } else if (UserObject.isUserSelf(user) && isSavedDialog && !isMonoForumTopicDialog) {
-                        avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_MY_NOTES);
-                        avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
-                    } else if (UserObject.isUserSelf(user) && !useMeForMyMessages && !isMonoForumTopicDialog) {
-                        avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);
-                        avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
-                    } else {
-                        avatarImage.setForUserOrChat(user, avatarDrawable, null, true, VectorAvatarThumbDrawable.TYPE_SMALL, false);
+                final org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict puregramAvatarVerdict =
+                        !drawCommunityAvatar
+                                ? org.telegram.messenger.puregram.ui.PuregramDialogUIHelper.resolveDialogVerdict(currentAccount, chat, user)
+                                : null;
+                if (puregramAvatarVerdict != null) {
+                    if (puregramShieldDrawable == null || puregramShieldVerdict != puregramAvatarVerdict) {
+                        puregramShieldVerdict = puregramAvatarVerdict;
+                        puregramShieldDrawable = org.telegram.messenger.puregram.ui.PuregramDialogUIHelper.createShieldAvatarDrawable(getContext(), puregramAvatarVerdict, resourcesProvider);
                     }
-                } else if (chat != null) {
-                    TLRPC.Chat chat = this.chat;
-                    if (chat.monoforum) {
-                        ForumUtilities.setMonoForumAvatar(currentAccount, chat, avatarDrawable, avatarImage);
-                        avatarDrawable.setScaleSize(1f);
-                    } else {
-                        avatarDrawable.setInfo(currentAccount, chat);
-                        avatarImage.setForUserOrChat(chat, avatarDrawable);
+                    avatarImage.setImage(null, null, puregramShieldDrawable, null, null, 0);
+                } else {
+                    puregramShieldVerdict = null;
+                    puregramShieldDrawable = null;
+                    if (useFromUserAsAvatar && message != null) {
+                        avatarDrawable.setInfo(currentAccount, message.getFromPeerObject());
+                        avatarImage.setForUserOrChat(message.getFromPeerObject(), avatarDrawable);
+                    } else if (user != null) {
+                        avatarDrawable.setInfo(currentAccount, user);
+                        if (UserObject.isReplyUser(user)) {
+                            avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_REPLIES);
+                            avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
+                        } else if (UserObject.isAnonymous(user)) {
+                            avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_ANONYMOUS);
+                            avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
+                        } else if (UserObject.isUserSelf(user) && isSavedDialog && !isMonoForumTopicDialog) {
+                            avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_MY_NOTES);
+                            avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
+                        } else if (UserObject.isUserSelf(user) && !useMeForMyMessages && !isMonoForumTopicDialog) {
+                            avatarDrawable.setAvatarType(AvatarDrawable.AVATAR_TYPE_SAVED);
+                            avatarImage.setImage(null, null, avatarDrawable, null, user, 0);
+                        } else {
+                            avatarImage.setForUserOrChat(user, avatarDrawable, null, true, VectorAvatarThumbDrawable.TYPE_SMALL, false);
+                        }
+                    } else if (chat != null) {
+                        TLRPC.Chat chat = this.chat;
+                        if (chat.monoforum) {
+                            ForumUtilities.setMonoForumAvatar(currentAccount, chat, avatarDrawable, avatarImage);
+                            avatarDrawable.setScaleSize(1f);
+                        } else {
+                            avatarDrawable.setInfo(currentAccount, chat);
+                            avatarImage.setForUserOrChat(chat, avatarDrawable);
+                        }
                     }
                 }
             }
@@ -3714,7 +3789,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 }
                 reactionsMentionsAnimator.start();
             }
-            drawMonoforumAvatar = !isFolderCell() && chat != null && chat.monoforum;
+            drawMonoforumAvatar = !isFolderCell() && chat != null && chat.monoforum && puregramShieldVerdict == null;
 
             final int avatarRadius;
             if (drawMonoforumAvatar) {
@@ -4772,6 +4847,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                 DrawableUtils.drawCommunityCardDrawable(canvas, Theme.dialogs_communityCardsDrawable,
                     avatarImage.getCenterX(), avatarImage.getCenterY(), dp(48));
                 avatarImage.draw(canvas);
+            } else if (puregramShieldVerdict != null) {
+                storyParams.drawnLive = false;
+                storyParams.currentState = StoriesUtilities.STATE_EMPTY;
+                storyParams.progressToSate = 1f;
+                avatarImage.setImageCoords(storyParams.originalAvatarRect);
+                avatarImage.draw(canvas);
             } else {
                 storyParams.drawHiddenStoriesAsSegments = isShareToStoryCell || currentDialogFolderId != 0;
                 int s = storyParams.forceState;
@@ -5706,6 +5787,12 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         if (message == null) {
             return;
         }
+        if (puregramShieldVerdict != null
+                || (currentDialogFolderId == 0 && !drawCommunityAvatar && org.telegram.messenger.puregram.PuregramBridge.isSenderOrForwardFromBlockedSource(currentAccount, message))) {
+            thumbsCount = 0;
+            hasVideoThumb = false;
+            return;
+        }
         String restrictionReason = MessagesController.getInstance(message.currentAccount).getRestrictionReason(message.messageOwner.restriction_reason);
         if (message != null && message.messageOwner != null && message.messageOwner.media instanceof TLRPC.TL_messageMediaPaidMedia) {
             thumbsCount = 0;
@@ -6237,6 +6324,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
         public int lastTopicsCount;
         public boolean lastDrawnPinned;
         public boolean lastDrawnHasCall;
+        public org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict lastDrawnPuregramVerdict;
+        public boolean lastDrawnPuregramMessageBlocked;
 
 
         public float typingProgres;
@@ -6304,6 +6393,15 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             int draftHash = draftMessage == null ? 0 : draftMessage.message.hashCode() + (draftMessage.reply_to != null ? (draftMessage.reply_to.reply_to_msg_id << 16) : 0);
             boolean hasCall = chat != null && chat.call_active && chat.call_not_empty;
             boolean translated = MessagesController.getInstance(currentAccount).getTranslateController().isTranslatingDialog(currentDialogId);
+            org.telegram.messenger.puregram.guard.ChannelAccessGate.Verdict puregramVerdict =
+                    currentDialogFolderId == 0 && !drawCommunityAvatar
+                            ? org.telegram.messenger.puregram.ui.PuregramDialogUIHelper.resolveDialogVerdict(currentAccount, chat, user)
+                            : null;
+            boolean puregramMsgBlocked = puregramVerdict == null
+                    && currentDialogFolderId == 0
+                    && !drawCommunityAvatar
+                    && message != null
+                    && org.telegram.messenger.puregram.PuregramBridge.isSenderOrForwardFromBlockedSource(currentAccount, message);
             if (lastDrawnSizeHash == sizeHash &&
                     lastDrawnMessageId == messageHash &&
                     lastDrawnTranslated == translated &&
@@ -6315,7 +6413,9 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                     draftHash == lastDrawnDraftHash &&
                     lastDrawnPinned == drawPin &&
                     lastDrawnHasCall == hasCall &&
-                    DialogCell.this.draftVoice == draftVoice) {
+                    DialogCell.this.draftVoice == draftVoice &&
+                    lastDrawnPuregramVerdict == puregramVerdict &&
+                    lastDrawnPuregramMessageBlocked == puregramMsgBlocked) {
                 return false;
             }
 
@@ -6351,6 +6451,8 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
             lastDrawnPinned = drawPin;
             lastDrawnHasCall = hasCall;
             lastDrawnTranslated = translated;
+            lastDrawnPuregramVerdict = puregramVerdict;
+            lastDrawnPuregramMessageBlocked = puregramMsgBlocked;
 
             return true;
         }

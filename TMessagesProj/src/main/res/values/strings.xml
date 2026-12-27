@@ -11641,4 +11641,8 @@
     <string name="HisnBatteryOptDialogMessage">To receive messages and calls instantly without delay, please allow HisnGram to run unrestricted in the background.</string>
     <string name="HisnBatteryOptAllowNow">Allow Now</string>
     <string name="HisnBatteryOptLater">Later</string>
+    <string name="PuregramDialogStatusBlocked">Blocked by protection</string>
+    <string name="PuregramDialogStatusReview">Under review</string>
+    <string name="PuregramDialogStatusSyncing">Verifying status...</string>
+    <string name="PuregramDialogStatusUnknown">Pending scan — tap to scan</string>
 </resources>
