@@ -28,9 +28,11 @@ import org.telegram.messenger.puregram.ai.AIAnalysisCallback;
 import org.telegram.messenger.puregram.ai.AIChannelAnalyzer;
 import org.telegram.messenger.puregram.ai.AIProgressCallback;
 import org.telegram.messenger.puregram.cloud.CloudChannelSaver;
+import org.telegram.messenger.puregram.cloud.PuregramReviewRequestManager;
 import org.telegram.messenger.puregram.config.PuregramConstants;
 import org.telegram.messenger.puregram.guard.ChannelAccessGate;
 import org.telegram.messenger.puregram.guard.ContentGuardManager;
+import org.telegram.messenger.puregram.guard.PuregramReviewPolicy;
 import org.telegram.messenger.puregram.guard.TelegramNativeGuardHelper;
 import org.telegram.messenger.puregram.model.ChannelScanResult;
 import org.telegram.messenger.puregram.model.ChannelStatus;
@@ -280,6 +282,7 @@ public final class PuregramScanUIHelper {
                 MessagesController.getInstance(fragment.getCurrentAccount()).blockPeer(chat.id);
                 fragment.finishFragment();
             });
+            attachAppealButtonIfEligible(builder, fragment, chat, ChannelAccessGate.Verdict.BLOCKED);
             builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
         } else if (result.isFailClosedReview()) {
             // Grey-zone REVIEW: fail-closed like banned, but with the distinct golden
@@ -302,6 +305,7 @@ public final class PuregramScanUIHelper {
                     : "\n\nالحكم غير حاسم — القناة مقفلة احترازياً.";
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details + reviewSuffix);
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+            attachAppealButtonIfEligible(builder, fragment, chat, ChannelAccessGate.Verdict.REVIEW);
         } else {
             boolean isGroup = chat.megagroup || !ChatObject.isChannel(chat);
             builder.setTitle(isGroup ? "✅ المجموعة آمنة ومقبولة" : "✅ القناة آمنة ومقبولة");
@@ -721,6 +725,7 @@ public final class PuregramScanUIHelper {
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details
                     + "\n\n⚠️ هذا البوت يخالف معايير النقاء العائلي ولا يمكن استخدامه.");
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+            attachAppealButtonIfEligible(builder, fragment, bot, ChannelAccessGate.Verdict.BLOCKED);
         } else if (result.isFailClosedReview()) {
             builder.setTitle("⏳ البوت قيد المراجعة");
             boolean cooldownActive = !org.telegram.messenger.puregram.guard.PuregramCooldownManager.getInstance().canRescan(bot.id);
@@ -729,6 +734,7 @@ public final class PuregramScanUIHelper {
                     : "\n\nالحكم غير حاسم — البوت مقفل احترازياً.";
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details + reviewSuffix);
             builder.setPositiveButton(LocaleController.getString(R.string.OK), null);
+            attachAppealButtonIfEligible(builder, fragment, bot, ChannelAccessGate.Verdict.REVIEW);
         } else {
             builder.setTitle("✅ البوت آمن ومقبول");
             builder.setMessage("السبب: " + result.reason + "\nالثقة: " + result.confidence + "%\n\n" + result.details);
@@ -763,5 +769,74 @@ public final class PuregramScanUIHelper {
             });
         }
         fragment.showDialog(builder.create());
+    }
+
+    public static void attachAppealButtonIfEligible(
+            @NonNull AlertDialog.Builder builder,
+            @NonNull BaseFragment fragment,
+            @NonNull TLRPC.Chat chat,
+            @NonNull ChannelAccessGate.Verdict verdict) {
+        int account = fragment.getCurrentAccount();
+        TLRPC.Chat effective = ChannelAccessGate.resolveEffectiveChat(account, chat);
+        if (effective == null) {
+            effective = chat;
+        }
+        boolean unresolvedMonoforumParent = ChatObject.isMonoForum(chat)
+                && (effective == chat || effective.id == chat.id);
+        boolean isForbidden = effective instanceof TLRPC.TL_chatForbidden
+                || effective instanceof TLRPC.TL_channelForbidden
+                || chat instanceof TLRPC.TL_chatForbidden
+                || chat instanceof TLRPC.TL_channelForbidden;
+        if (unresolvedMonoforumParent
+                || isForbidden
+                || effective.id == 0
+                || TelegramNativeGuardHelper.isNativeViolation(effective)
+                || TelegramNativeGuardHelper.isNativeViolation(chat)) {
+            return;
+        }
+        long canonicalId = ChannelAccessGate.canonicalIdForChat(account, effective);
+        if (canonicalId == 0 || canonicalId == -1000000000000L) {
+            return;
+        }
+        final long finalCanonicalId = canonicalId;
+        final TLRPC.Chat finalChat = effective;
+        final String entityLabel = ChatObject.isChannelAndNotMegaGroup(effective) ? "القناة" : "المجموعة";
+        boolean alreadyRequested = PuregramReviewRequestManager.isRequested(
+                finalCanonicalId, PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL);
+        builder.setNeutralButton(
+                alreadyRequested ? "تم إرسال طلب المراجعة ✓" : "طلب مراجعة يدوية",
+                (dialog, which) -> {
+                    ChannelAccessGate.Verdict liveVerdict = ChannelAccessGate.decide(finalCanonicalId, finalChat.username, finalChat);
+                    if (liveVerdict == ChannelAccessGate.Verdict.ALLOWED
+                            || TelegramNativeGuardHelper.isNativeViolation(finalChat)) {
+                        return;
+                    }
+                    PuregramReviewRequestManager.handleReviewButtonClick(
+                            fragment, null, null, finalCanonicalId, entityLabel, finalChat.title, finalChat.username, liveVerdict);
+                });
+    }
+
+    public static void attachAppealButtonIfEligible(
+            @NonNull AlertDialog.Builder builder,
+            @NonNull BaseFragment fragment,
+            @NonNull TLRPC.User bot,
+            @NonNull ChannelAccessGate.Verdict verdict) {
+        if (bot.id == 0 || TelegramNativeGuardHelper.isNativeViolation(bot)) {
+            return;
+        }
+        boolean alreadyRequested = PuregramReviewRequestManager.isRequested(
+                bot.id, PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL);
+        builder.setNeutralButton(
+                alreadyRequested ? "تم إرسال طلب المراجعة ✓" : "طلب مراجعة يدوية",
+                (dialog, which) -> {
+                    ChannelAccessGate.Verdict liveVerdict = ChannelAccessGate.decideBot(bot.id, bot.username, bot);
+                    if (liveVerdict == ChannelAccessGate.Verdict.ALLOWED
+                            || TelegramNativeGuardHelper.isNativeViolation(bot)) {
+                        return;
+                    }
+                    PuregramReviewRequestManager.handleReviewButtonClick(
+                            fragment, null, null, bot.id, "البوت",
+                            org.telegram.messenger.UserObject.getUserName(bot), bot.username, liveVerdict);
+                });
     }
 }

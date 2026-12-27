@@ -22921,6 +22921,9 @@ public class MessagesController extends BaseController implements NotificationCe
                         FileLog.e(e);
                     }
                 });
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED || gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                    PuregramScanUIHelper.attachAppealButtonIfEligible(builder, gateFragment, gateChat, gateVerdict);
+                }
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 gateFragment.showDialog(builder.create());
             } catch (Exception e) {
@@ -22975,6 +22978,9 @@ public class MessagesController extends BaseController implements NotificationCe
                         FileLog.e(e);
                     }
                 });
+                if (gateVerdict == ChannelAccessGate.Verdict.BLOCKED || gateVerdict == ChannelAccessGate.Verdict.REVIEW) {
+                    PuregramScanUIHelper.attachAppealButtonIfEligible(builder, gateFragment, gateBot, gateVerdict);
+                }
                 builder.setNegativeButton(LocaleController.getString(R.string.Cancel), null);
                 gateFragment.showDialog(builder.create());
             } catch (Exception e) {

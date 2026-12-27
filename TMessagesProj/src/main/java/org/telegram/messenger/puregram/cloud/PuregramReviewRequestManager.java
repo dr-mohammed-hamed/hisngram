@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.text.TextUtils;
 
+import androidx.annotation.Nullable;
+
 import org.json.JSONObject;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
@@ -58,6 +60,8 @@ public final class PuregramReviewRequestManager {
     private static final ExecutorService NETWORK_EXECUTOR = Executors.newFixedThreadPool(2);
     private static final ConcurrentHashMap<Long, Long> lastReviewLiveCheckMs = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, List<SubmissionCallback>> inFlightRequests = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Long> requestedCache = new ConcurrentHashMap<>();
+    private static volatile boolean requestedCacheWarmed = false;
 
     public enum ReviewSubmissionOutcome {
         SUBMITTED,
@@ -128,25 +132,79 @@ public final class PuregramReviewRequestManager {
         if (canonicalId == 0L) {
             return false;
         }
-        SharedPreferences prefs = getPrefs();
-        if (prefs == null) {
-            return false;
-        }
         String key = cooldownKey(canonicalId, type);
-        long ts = prefs.getLong(key, 0L);
-        // Legacy key fallback applies strictly to unblock appeals
+        Long cachedTs = requestedCache.get(key);
+        long ts = cachedTs != null ? cachedTs : 0L;
         if (ts <= 0L && (type == null || type == PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL)) {
-            key = KEY_PREFIX + canonicalId;
+            String legacyKey = KEY_PREFIX + canonicalId;
+            Long legacyCachedTs = requestedCache.get(legacyKey);
+            if (legacyCachedTs != null && legacyCachedTs > 0L) {
+                key = legacyKey;
+                ts = legacyCachedTs;
+            }
+        }
+        if (ts <= 0L && !requestedCacheWarmed) {
+            SharedPreferences prefs = getPrefs();
+            if (prefs == null) {
+                return false;
+            }
             ts = prefs.getLong(key, 0L);
+            if (ts > 0L) {
+                requestedCache.put(key, ts);
+            } else if (type == null || type == PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL) {
+                String legacyKey = KEY_PREFIX + canonicalId;
+                ts = prefs.getLong(legacyKey, 0L);
+                if (ts > 0L) {
+                    key = legacyKey;
+                    requestedCache.put(legacyKey, ts);
+                }
+            }
+            warmRequestedCacheAsync();
         }
         if (ts <= 0L) {
             return false;
         }
         if (System.currentTimeMillis() - ts > REQUEST_TTL_MS) {
-            prefs.edit().remove(key).apply();
+            requestedCache.remove(key);
+            SharedPreferences prefs = getPrefs();
+            if (prefs != null) {
+                prefs.edit().remove(key).apply();
+            }
             return false;
         }
         return true;
+    }
+
+    private static void warmRequestedCacheAsync() {
+        if (requestedCacheWarmed) {
+            return;
+        }
+        NETWORK_EXECUTOR.execute(() -> {
+            if (requestedCacheWarmed) {
+                return;
+            }
+            SharedPreferences prefs = getPrefs();
+            if (prefs == null) {
+                return;
+            }
+            try {
+                java.util.Map<String, ?> all = prefs.getAll();
+                long now = System.currentTimeMillis();
+                for (java.util.Map.Entry<String, ?> entry : all.entrySet()) {
+                    if (entry.getKey() != null && entry.getKey().startsWith(KEY_PREFIX) && entry.getValue() instanceof Long) {
+                        long val = (Long) entry.getValue();
+                        if (val > 0L && (now - val) <= REQUEST_TTL_MS) {
+                            requestedCache.putIfAbsent(entry.getKey(), val);
+                        }
+                    }
+                }
+                requestedCacheWarmed = true;
+            } catch (Exception e) {
+                if (BuildVars.LOGS_ENABLED) {
+                    FileLog.e(e);
+                }
+            }
+        });
     }
 
     public static void markRequested(long canonicalId) {
@@ -157,9 +215,12 @@ public final class PuregramReviewRequestManager {
         if (canonicalId == 0L) {
             return;
         }
+        long now = System.currentTimeMillis();
+        String key = cooldownKey(canonicalId, type);
+        requestedCache.put(key, now);
         SharedPreferences prefs = getPrefs();
         if (prefs != null) {
-            prefs.edit().putLong(cooldownKey(canonicalId, type), System.currentTimeMillis()).apply();
+            prefs.edit().putLong(key, now).apply();
         }
     }
 
@@ -171,10 +232,16 @@ public final class PuregramReviewRequestManager {
         if (canonicalId == 0L) {
             return;
         }
+        String key = cooldownKey(canonicalId, type);
+        requestedCache.remove(key);
+        boolean isAppeal = (type == null || type == PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL);
+        if (isAppeal) {
+            requestedCache.remove(KEY_PREFIX + canonicalId);
+        }
         SharedPreferences prefs = getPrefs();
         if (prefs != null) {
-            SharedPreferences.Editor editor = prefs.edit().remove(cooldownKey(canonicalId, type));
-            if (type == null || type == PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL) {
+            SharedPreferences.Editor editor = prefs.edit().remove(key);
+            if (isAppeal) {
                 editor.remove(KEY_PREFIX + canonicalId);
             }
             editor.apply();
@@ -206,7 +273,9 @@ public final class PuregramReviewRequestManager {
     }
 
     private static boolean isFragmentAlive(BaseFragment fragment, FinishingChecker finishingChecker) {
-        if (fragment == null || (finishingChecker != null && finishingChecker.isFinishing())) {
+        if (fragment == null
+                || fragment.isFinished
+                || (finishingChecker != null && finishingChecker.isFinishing())) {
             return false;
         }
         Activity activity = fragment.getParentActivity();
@@ -308,20 +377,47 @@ public final class PuregramReviewRequestManager {
             String title,
             String username,
             ChannelAccessGate.Verdict currentVerdict) {
-        if (!isFragmentAlive(fragment, finishingChecker) || gateView == null) {
+        handleReviewButtonClick(fragment, finishingChecker, gateView, canonicalId, null, title, username, currentVerdict);
+    }
+
+    /**
+     * Shared UI handler supporting both {@link PuregramGateView} and modal AlertDialogs
+     * (where {@code gateView} may be {@code null}), with optional explicit {@code entityLabel}.
+     */
+    public static void handleReviewButtonClick(
+            BaseFragment fragment,
+            @Nullable FinishingChecker finishingChecker,
+            @Nullable PuregramGateView gateView,
+            long canonicalId,
+            @Nullable String entityLabelOverride,
+            @Nullable String title,
+            @Nullable String username,
+            ChannelAccessGate.Verdict currentVerdict) {
+        if (!isFragmentAlive(fragment, finishingChecker) || canonicalId == 0L) {
             return;
         }
+        final String entityLabel = !TextUtils.isEmpty(entityLabelOverride)
+                ? entityLabelOverride
+                : resolveAppealEntityLabel(fragment, canonicalId);
+        final boolean isBot = canonicalId > 0L;
         if (isRequested(canonicalId, PuregramReviewPolicy.RequestType.UNBLOCK_APPEAL)) {
-            if (gateView.getCanonicalId() == canonicalId) {
+            if (gateView != null && gateView.getCanonicalId() == canonicalId) {
                 gateView.refreshReviewButtonState();
+            } else {
+                showNoticeDialog(
+                        fragment,
+                        finishingChecker,
+                        "طلب المراجعة",
+                        isBot
+                                ? "تم إرسال طلب مراجعة لهذا البوت مؤخراً وهو قيد المراجعة."
+                                : "تم إرسال طلب مراجعة لهذه " + entityLabel + " مؤخراً وهي قيد المراجعة.");
             }
             return;
         }
 
-        final String entityLabel = resolveAppealEntityLabel(fragment, canonicalId);
         final String currentStatus = (currentVerdict == ChannelAccessGate.Verdict.REVIEW) ? "review" : "blocked";
         final WeakReference<BaseFragment> fragmentRef = new WeakReference<>(fragment);
-        final WeakReference<PuregramGateView> gateViewRef = new WeakReference<>(gateView);
+        final WeakReference<PuregramGateView> gateViewRef = gateView != null ? new WeakReference<>(gateView) : null;
 
         PuregramReviewRequestSheet sheet = new PuregramReviewRequestSheet(
                 fragment.getParentActivity(),
@@ -332,7 +428,7 @@ public final class PuregramReviewRequestManager {
                 username,
                 (category, userReason, activeSheet) -> {
                     BaseFragment frag = fragmentRef.get();
-                    PuregramGateView gv = gateViewRef.get();
+                    PuregramGateView gv = gateViewRef != null ? gateViewRef.get() : null;
                     if (!isFragmentAlive(frag, finishingChecker)) {
                         safeDismiss(activeSheet);
                         return;
@@ -354,7 +450,7 @@ public final class PuregramReviewRequestManager {
                                 @Override
                                 public void onSuccess(ReviewSubmissionOutcome outcome) {
                                     BaseFragment cbFrag = fragmentRef.get();
-                                    PuregramGateView cbGate = gateViewRef.get();
+                                    PuregramGateView cbGate = gateViewRef != null ? gateViewRef.get() : null;
                                     PuregramReviewRequestSheet cbSheet = sheetRef.get();
                                     if (cbSheet != null) {
                                         cbSheet.setSubmitting(false);
@@ -389,12 +485,13 @@ public final class PuregramReviewRequestManager {
                                 @Override
                                 public void onError(String userMessage) {
                                     BaseFragment cbFrag = fragmentRef.get();
-                                    PuregramGateView cbGate = gateViewRef.get();
+                                    PuregramGateView cbGate = gateViewRef != null ? gateViewRef.get() : null;
                                     PuregramReviewRequestSheet cbSheet = sheetRef.get();
                                     if (cbSheet != null) {
                                         cbSheet.setSubmitting(false);
                                     }
-                                    if (!isFragmentAlive(cbFrag, finishingChecker)) {
+                                    if (!isFragmentAlive(cbFrag, finishingChecker)
+                                            || (cbSheet != null && !cbSheet.isShowing() && cbGate == null)) {
                                         safeDismiss(cbSheet);
                                         return;
                                     }

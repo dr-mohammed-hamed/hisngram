@@ -2596,6 +2596,14 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 if (getParentActivity() == null) {
                     return;
                 }
+                if (id == org.telegram.messenger.puregram.config.PuregramConstants.MENU_SCAN_CHANNEL_ID
+                        || id == org.telegram.messenger.puregram.config.PuregramConstants.MENU_REPORT_CHANNEL_ID) {
+                    TLRPC.User puregramMenuUser = (userId != 0 && !myProfile) ? getMessagesController().getUser(userId) : null;
+                    TLRPC.Chat puregramMenuChat = (userId == 0 && chatId != 0) ? getMessagesController().getChat(chatId) : null;
+                    if (org.telegram.messenger.puregram.PuregramBridge.onMenuItemClick(id, ProfileActivity.this, puregramMenuChat, puregramMenuUser)) {
+                        return;
+                    }
+                }
                 if (id == -1) {
                     if (sharedMediaLayout != null && sharedMediaLayout.scrollSlidingTextTabStrip != null && sharedMediaLayout.scrollSlidingTextTabStrip.isReordering()) {
                         stopTabsReorder();
@@ -12457,6 +12465,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                             } else {
                                 otherItem.addSubItem(block_contact, R.drawable.msg_retry, LocaleController.getString(R.string.BotRestart));
                             }
+                            if (!myProfile && !selfUser) {
+                                org.telegram.messenger.puregram.PuregramBridge.addPuregramMenuItems(otherItem, null, user);
+                            }
                         } else {
                             otherItem.addSubItem(block_contact, !userBlocked ? R.drawable.msg_block : R.drawable.msg_block, !userBlocked ? LocaleController.getString(R.string.BlockContact) : LocaleController.getString(R.string.Unblock));
                         }
@@ -12616,6 +12627,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 }
                 otherItem.addSubItem(leave_group, R.drawable.msg_leave, LocaleController.getString(R.string.DeleteAndExit));
                 leaveAction = true;
+            }
+            if (chat != null && org.telegram.messenger.puregram.guard.ChannelAccessGate.isChatInScope(chat)) {
+                org.telegram.messenger.puregram.PuregramBridge.addPuregramMenuItems(otherItem, chat, null);
             }
         }
 

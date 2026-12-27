@@ -424,6 +424,8 @@ public final class PuregramBridge {
                 }
             }
         } else if (user != null && ChannelAccessGate.isBotInScope(user)) {
+            headerItem.addSubItem(PuregramConstants.MENU_SCAN_CHANNEL_ID, R.drawable.msg_info,
+                    "فحص البوت بالذكاء الاصطناعي");
             long botId = ChannelAccessGate.canonicalIdForBot(user);
             if (botId != 0 && ChannelAccessGate.decideBot(botId, user.username, user) == ChannelAccessGate.Verdict.ALLOWED) {
                 headerItem.addSubItem(PuregramConstants.MENU_REPORT_CHANNEL_ID, R.drawable.msg_report, "إبلاغ عن بوت مخالف");
@@ -436,9 +438,14 @@ public final class PuregramBridge {
     }
 
     public static boolean onMenuItemClick(int id, BaseFragment fragment, TLRPC.Chat chat, TLRPC.User user) {
-        if (id == PuregramConstants.MENU_SCAN_CHANNEL_ID && fragment != null && chat != null) {
-            PuregramScanUIHelper.startScan(fragment, chat);
-            return true;
+        if (id == PuregramConstants.MENU_SCAN_CHANNEL_ID && fragment != null) {
+            if (chat != null && ChannelAccessGate.isChatInScope(fragment.getCurrentAccount(), chat)) {
+                PuregramScanUIHelper.startScan(fragment, chat);
+                return true;
+            } else if (user != null && ChannelAccessGate.isBotInScope(user)) {
+                PuregramScanUIHelper.startScan(fragment, user);
+                return true;
+            }
         }
         if (id == PuregramConstants.MENU_REPORT_CHANNEL_ID && fragment != null) {
             if (chat != null && ChannelAccessGate.isChatInScope(chat)) {
